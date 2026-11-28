@@ -240,9 +240,10 @@ test('the card shows the place and its recommendations as plain text', async () 
   const recs = shown.locator('li[id^="rec-"]')
   await expect(recs).toHaveCount(2)
   await expect(recs.nth(0)).toContainText(pen)
-  // No links toggle (its only button is "report", T036).
+  // No links toggle (its only buttons are T032's share and T036's report, in that order).
   await expect(recs.nth(0).getByRole('button', { expanded: false })).toHaveCount(0)
-  await expect(recs.nth(0).getByRole('button')).toHaveText([zh.reports.report.action])
+  await expect(recs.nth(0).getByRole('button')).toHaveCount(2)
+  await expect(recs.nth(0).getByRole('button').last()).toHaveText(zh.reports.report.action)
   await expect(recs.nth(0).getByRole('link')).toHaveCount(0)
   await expect(recs.nth(1)).toContainText(alice.displayName)
   await expect(recs.nth(1).getByRole('button', { expanded: false })).toBeVisible()

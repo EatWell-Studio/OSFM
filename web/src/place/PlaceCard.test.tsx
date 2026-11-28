@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { zhCN } from '@/i18n/resources'
+import { instanceQueryKey } from '@/instance/instance'
 import { createQueryClient } from '@/lib/queryClient'
 import { sessionQueryKey } from '@/session/session'
 import { recommendationElementId } from './links'
@@ -18,6 +19,14 @@ const common = zhCN.common
 /** The text before a placeholder ("Last visit: " of "Last visit: {{date}}"), as a pattern for the start of a text. */
 function before(text: string): RegExp {
   return new RegExp('^' + (text.split('{{')[0] ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+}
+
+/**
+ * The card's links other than "add my recommendation" (T030's slot), which a card without the member's own
+ * recommendation always has.
+ */
+function otherLinks(root: ParentNode): HTMLAnchorElement[] {
+  return Array.from(root.querySelectorAll('a')).filter((a) => !a.getAttribute('href')?.endsWith('/recommend'))
 }
 
 function rec(overrides: Partial<RecommendationView> = {}): RecommendationView {
@@ -58,14 +67,24 @@ function card(overrides: Partial<Card> = {}): Card {
 function renderCard(c: Card, path = `/p/${place}`) {
   const router = createMemoryRouter([{ path: '*', element: <PlaceCard place={c} /> }], { initialEntries: [path] })
   // The action slots read the session (T036's report and hide): signed out here, so that they render nothing.
+  // The instance (for the city's name in shared texts) is in the cache already, as it is once the map has loaded.
   const queryClient = createQueryClient()
   queryClient.setQueryData(sessionQueryKey, null)
+  queryClient.setQueryData(instanceQueryKey, { name: 'Test Circle', cities: [] })
   const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
   return { ...view, router }
+}
+
+function recElement(uuid: string): HTMLElement {
+  const element = document.getElementById(recommendationElementId(uuid))
+  if (!element) {
+    throw new Error(`no recommendation ${uuid}`)
+  }
+  return element
 }
 
 describe('the place card', () => {
@@ -140,7 +159,10 @@ describe('the place card', () => {
   it('shows a landmark text verbatim', () => {
     renderCard(card({ landmark: { type: 'text', text: 'Test <b>gate</b>\nnorth side' } }))
     expect(screen.getByText((_, el) => el?.tagName === 'DD' && el.textContent === 'Test <b>gate</b>\nnorth side'))
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    // No link but the navigation apps'.
+    expect(otherLinks(document.body).map((l) => l.getAttribute('href'))).not.toContainEqual(
+      expect.stringMatching(/^\//),
+    )
   })
 
   it('shows the status and its last confirmation when there is one', () => {
@@ -232,7 +254,8 @@ describe('the recommendations on the card', () => {
         ],
       }),
     )
-    const links = container.querySelectorAll('a')
+    // In the recommendation (the card's own links, to the navigation apps, are tested in actions/NavigateShare.test.tsx).
+    const links = otherLinks(recElement(rec().uuid))
     expect(links).toHaveLength(1)
     const link = links[0]
     expect(link).toHaveAttribute('href', 'https://example.org/test/post?id=1')
@@ -246,13 +269,12 @@ describe('the recommendations on the card', () => {
   it('shows HTML and Markdown in a recommendation verbatim', () => {
     const text =
       '<script>alert(1)</script> <b>bold</b> **stars** [link](https://example.org) ![img](https://example.org/x.png)'
-    const { container } = renderCard(
-      card({ recommendations: [rec({ text, displayName: '<i>Test</i> _Name_', dishes: ['<u>Test</u>'] })] }),
-    )
+    renderCard(card({ recommendations: [rec({ text, displayName: '<i>Test</i> _Name_', dishes: ['<u>Test</u>'] })] }))
     expect(screen.getByText(text)).toBeInTheDocument()
     expect(screen.getByText('<i>Test</i> _Name_')).toBeInTheDocument()
     expect(screen.getByText('<u>Test</u>')).toBeInTheDocument()
-    expect(container.querySelector('script, b, i, u, img, a')).toBeNull()
+    expect(recElement(rec().uuid).querySelector('script, b, i, u, img')).toBeNull()
+    expect(otherLinks(recElement(rec().uuid))).toHaveLength(0)
   })
 
   it('offers external links on a main-name signature only', () => {
@@ -275,7 +297,7 @@ describe('the recommendations on the card', () => {
       throw new Error('missing recommendation')
     }
     expect(within(main).getByRole('button', { expanded: false })).toBeInTheDocument()
-    expect(within(pen).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(pen).queryByRole('button', { expanded: false })).not.toBeInTheDocument()
     expect(pen.querySelector('a')).toBeNull()
   })
 
