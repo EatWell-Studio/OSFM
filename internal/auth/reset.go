@@ -89,8 +89,31 @@ func ResetLinkState(link *core.Record, t time.Time) string {
 
 // revokePendingResetLinks revokes member's links that are neither used nor revoked nor expired, auditing each.
 func revokePendingResetLinks(tx core.App, member, actor *core.Record, reason string) error {
+	return revokePendingResetLinksWhere(tx, dbx.HashExp{"member": member.Id}, actor, reason)
+}
+
+// Reasons of [RevokeResetLinksCreatedBy], in the audit entries.
+const (
+	ResetLinkRevokeCreatorLeft    = "creator_left"    // the maintainer who created it left the circle (T038)
+	ResetLinkRevokeCreatorDemoted = "creator_demoted" // the maintainer who created it is no longer a maintainer
+)
+
+// RevokeResetLinksCreatedBy revokes every pending link (not used, not revoked, not expired) that creator made, on
+// behalf of actor, auditing each with [AuditRevokeResetLink] and reason, through tx. A link's token was shown to the
+// maintainer who created it and lets whoever holds it replace the member's credentials and sign in as them: a
+// maintainer who leaves the circle or loses the role must not keep that power.
+func RevokeResetLinksCreatedBy(tx core.App, creator, actor *core.Record, reason string) error {
+	if !isMember(creator) || creator.Id == "" {
+		return ErrNotMember
+	}
+	return revokePendingResetLinksWhere(tx, dbx.HashExp{"created_by": creator.Id}, actor, reason)
+}
+
+// revokePendingResetLinksWhere revokes the links matching where that are neither used nor revoked nor expired,
+// auditing each with reason.
+func revokePendingResetLinksWhere(tx core.App, where dbx.HashExp, actor *core.Record, reason string) error {
 	t := now().UTC()
-	links, err := tx.FindAllRecords(store.ResetLinks, dbx.HashExp{"member": member.Id, "used_at": "", "revoked_at": ""},
+	links, err := tx.FindAllRecords(store.ResetLinks, where, dbx.HashExp{"used_at": "", "revoked_at": ""},
 		dbx.NewExp("expires_at > {:now}", dbx.Params{"now": dbTime(t)}))
 	if err != nil {
 		return err

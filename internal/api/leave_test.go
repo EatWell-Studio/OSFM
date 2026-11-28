@@ -406,3 +406,69 @@ func TestLeaveLastMaintainer(t *testing.T) {
 	checkSignInGone(t, a, a.Maintainer)
 	expectCode(t, a.SignedIn(deputy).Post(api.LeavePath, keep).Expect(http.StatusConflict), api.CodeLastMaintainer)
 }
+
+// resetLinkAs creates a reset link for member as the maintainer c, returning its token and uuid.
+func resetLinkAs(t *testing.T, c *testapp.Client, member *core.Record) (string, string) {
+	t.Helper()
+	created := testapp.Decode[auth.CreatedResetLink](c.Post(auth.ResetLinksPath,
+		auth.CreateResetLinkRequest{Member: uuidOf(member)}).Expect(http.StatusCreated))
+	return created.Token, created.ResetLink.UUID
+}
+
+// checkResetLinkRevoked checks that token is refused like any invalid link, and that the maintainers' list (seen by
+// c) shows the link as revoked.
+func checkResetLinkRevoked(t *testing.T, a *testapp.App, c *testapp.Client, token, link string) {
+	t.Helper()
+	check := testapp.Decode[auth.ResetCheckResponse](a.Client().Post(auth.ResetCheckPath,
+		auth.ResetTokenRequest{Token: token}).Expect(http.StatusOK))
+	if check.Valid || check.LoginName != "" || check.DisplayName != "" {
+		t.Errorf("the token still works: %+v", check)
+	}
+	list := testapp.Decode[auth.ResetLinkList](c.Get(auth.ResetLinksPath).Expect(http.StatusOK))
+	for _, l := range list.ResetLinks {
+		if l.UUID == link {
+			if l.State != auth.ResetLinkRevoked || l.RevokedAt == nil {
+				t.Errorf("the link: %+v", l)
+			}
+			return
+		}
+	}
+	t.Errorf("the link %s is not listed", link)
+}
+
+// TestLeaveRevokesResetLinks: the reset links a maintainer made for other members stop working when the maintainer
+// leaves the circle, or loses the role; links made by other maintainers are not touched.
+func TestLeaveRevokesResetLinks(t *testing.T) {
+	t.Parallel()
+	a := start(t, api.DefaultLimits())
+	deputy := addMember(t, a, "Deputy", a.Maintainer, auth.RoleMaintainer)
+	deputyClient := a.SignedIn(deputy)
+	token, link := resetLinkAs(t, deputyClient, a.Member)
+	otherToken, _ := resetLinkAs(t, a.As(testapp.Maintainer), a.Author)
+	if !testapp.Decode[auth.ResetCheckResponse](a.Client().Post(auth.ResetCheckPath,
+		auth.ResetTokenRequest{Token: token})).Valid {
+		t.Fatal("the new link does not work")
+	}
+	leaveAs(t, deputyClient, api.LeaveKeep)
+	checkResetLinkRevoked(t, a, a.As(testapp.Maintainer), token, link)
+	if !testapp.Decode[auth.ResetCheckResponse](a.Client().Post(auth.ResetCheckPath,
+		auth.ResetTokenRequest{Token: otherToken})).Valid {
+		t.Error("another maintainer's link was revoked")
+	}
+	entry, err := a.FindFirstRecordByFilter(store.AuditLog, "action = {:a} && target_uuid = {:l}",
+		map[string]any{"a": auth.AuditRevokeResetLink, "l": link})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.GetString("actor") != deputy.Id {
+		t.Errorf("revoke audit actor %s", entry.GetString("actor"))
+	}
+
+	// Demotion: a second deputy makes a link, then the maintainer takes the role away.
+	second := addMember(t, a, "Second Deputy", a.Maintainer, auth.RoleMaintainer)
+	token, link = resetLinkAs(t, a.SignedIn(second), a.Member)
+	a.As(testapp.Maintainer).Post(memberPath(api.MemberRolePath, second), api.RoleRequest{Role: api.RoleMember}).
+		Expect(http.StatusOK)
+	checkResetLinkRevoked(t, a, a.As(testapp.Maintainer), token, link)
+	a.CheckNoInternalIDs()
+}

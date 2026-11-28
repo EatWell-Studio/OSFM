@@ -25,7 +25,8 @@ import (
 //     the member are deleted (auth.DeleteSignInData); members.left_at is set, and the members hook of internal/auth
 //     ends every session of theirs and revokes their unused invites in the same transaction. The login name stays
 //     taken (never reused), the main name stays for the maintainers' member list and invite tree, the pseudonym stays
-//     for the recommendations that show it; the external links are cleared.
+//     for the recommendations that show it; the external links are cleared. Pending reset links a maintainer who
+//     leaves made for other members are revoked (auth.RevokeResetLinksCreatedBy).
 //   - What was theirs alone: their notices are deleted, and so are their open reports (a report a maintainer resolved
 //     stays with the decision, never naming who made it). Their place in the invite tree stays, as for a removed
 //     member (T035): who invited them, and whom they invited.
@@ -134,6 +135,10 @@ func leaveCircle(tx core.App, m *core.Record, deleteAll bool) (int, error) {
 		return 0, err
 	}
 	if err := auth.DeleteSignInData(tx, m); err != nil {
+		return 0, err
+	}
+	// Reset links a maintainer made for others: the token they were shown must stop working.
+	if err := auth.RevokeResetLinksCreatedBy(tx, m, m, auth.ResetLinkRevokeCreatorLeft); err != nil {
 		return 0, err
 	}
 	m.Set("external_links", []any{})
