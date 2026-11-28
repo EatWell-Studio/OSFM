@@ -1,11 +1,53 @@
 {
+  "backToPlace": "Back to the place",
+  "placeNotFound": "This place cannot be found",
+  "loadError": "The place could not be loaded. Check the connection and try again.",
+  "card": {
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteConfirm": "Deleting erases this recommendation's content and its revisions for good. Delete it?",
+    "deleteYes": "Delete",
+    "deleteNo": "Cancel",
+    "deleteError": "It could not be deleted. Try again later.",
+    "history": "Revisions",
+    "editPlace": "Edit the place's details"
+  },
   "place": {
-    "title": "Edit the place"
+    "title": "Edit the place",
+    "positionKept": "The position stays as it is",
+    "positionMoved": "New position chosen; it applies once saved",
+    "move": "Move the position",
+    "aliases": "Other names",
+    "aliasesHint": "One per line, at most {{max}}",
+    "landmarkCycle": "The landmark cannot be this place, or lead back to it.",
+    "save": "Save the place",
+    "delete": {
+      "title": "Delete the place (maintainers)",
+      "explanation": "Once deleted, the place and its recommendations are visible to nobody. The reason is kept in the audit log only.",
+      "action": "Delete this place",
+      "reason": "Reason (required)",
+      "confirm": "Delete the place",
+      "cancel": "Cancel",
+      "notFound": "This place is gone already.",
+      "error": "It could not be deleted. Try again later."
+    }
   },
   "recommendation": {
-    "title": "Edit the recommendation"
+    "title": "Edit the recommendation",
+    "save": "Save the changes",
+    "notFound": "This recommendation cannot be found; it may have been deleted or hidden.",
+    "notAllowed": "Only its author and maintainers may edit this recommendation.",
+    "asMaintainer": "You are editing someone else's recommendation as a maintainer: its author will be told, and the revisions will say a maintainer edited it. Only the author changes who may see it."
   },
   "history": {
-    "title": "Revisions"
+    "title": "Revisions",
+    "explanation": "The content before every edit is kept. The revisions say whether the author or a maintainer edited, never who.",
+    "versions": "Versions",
+    "current": "Current version",
+    "written": "Written on {{date}}",
+    "byAuthor": "Edited by the author on {{date}}",
+    "byMaintainer": "Edited by a maintainer on {{date}}",
+    "none": "This recommendation has not been edited yet.",
+    "loadError": "The revisions could not be loaded. Check the connection and try again."
   }
 }

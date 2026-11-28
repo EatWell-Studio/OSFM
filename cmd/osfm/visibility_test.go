@@ -274,9 +274,19 @@ func TestRecommendationViews(t *testing.T) {
 		t.Error("views for nobody")
 	}
 
-	// No member uuid, internal ID, login name or signature kind in what a member gets; the pseudonym's view has
+	// No member uuid, internal ID, login name or signature kind in what a member gets of other members'
+	// recommendations (the signature kind of their own is theirs, for their edit form); the pseudonym's view has
 	// nothing of the main name.
-	body, err := json.Marshal(member)
+	if h := member[uuid(f.hidden)]; h.DisplayAs != domain.SignAsMain {
+		t.Errorf("the member's own recommendation: displayAs %q", h.DisplayAs)
+	}
+	others := map[string]api.RecommendationView{}
+	for id, v := range member {
+		if !v.IsMine {
+			others[id] = v
+		}
+	}
+	body, err := json.Marshal(others)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ import { placeCardQueryKey } from '@/place/placeApi'
 export type { CreatePlaceRequest, NearbyPlace, RecommendationInput }
 
 /** The generated paths are absolute; apiFetch takes them relative to /api/osfm. */
-function relative(path: string): string {
+export function relative(path: string): string {
   return path.startsWith(apiBase) ? path.slice(apiBase.length) : path
 }
 
@@ -54,7 +54,7 @@ function stringField(body: unknown, name: string): string | null {
 }
 
 /** POSTs body as JSON and returns the parsed answer; throws WriteError when refused or unanswered. */
-async function post(path: string, body: unknown): Promise<unknown> {
+export async function post(path: string, body: unknown): Promise<unknown> {
   let response: Response
   try {
     response = await apiFetch(path, {

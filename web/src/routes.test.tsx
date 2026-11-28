@@ -36,15 +36,15 @@ function renderAt(path: string) {
   return router
 }
 
-// The pages of M2 that are placeholders for now, with the heading each shows.
-const pages: [string, string][] = [
+// The edit pages (T031), with the heading each shows; the card they edit is missing here (404).
+const editPages: [string, string][] = [
   [`/p/${place}/edit`, zhCN.edit.place.title],
   [`/p/${place}/r/${rec}/edit`, zhCN.edit.recommendation.title],
   [`/p/${place}/r/${rec}/history`, zhCN.edit.history.title],
 ]
 
-// The pages of M2 that are built already: they need a session as well. The place card is tested in
-// src/place/PlacePage.test.tsx, the new place and the recommendation pages in src/create/.
+// The other pages of M2: they need a session as well. The place card is tested in src/place/PlacePage.test.tsx, the new
+// place and the recommendation pages in src/create/, the edit pages in src/edit/.
 const built: [string, string][] = [
   ['/list', zhCN.map.list.title],
   ['/new', zhCN.create.newPlace.title],
@@ -54,7 +54,7 @@ const built: [string, string][] = [
 ]
 
 describe('the paths of M2', () => {
-  it.each([...pages, ...built])('%s sends a signed-out visitor to sign-in, with the way back', async (path) => {
+  it.each([...editPages, ...built])('%s sends a signed-out visitor to sign-in, with the way back', async (path) => {
     stubApi(null)
     const router = renderAt(path)
     await waitFor(() => {
@@ -63,11 +63,11 @@ describe('the paths of M2', () => {
     expect(new URLSearchParams(router.state.location.search).get('next')).toBe(path)
   })
 
-  it.each(pages)('%s shows its page to a member', async (path, title) => {
+  it.each(editPages)('%s shows its page to a member', async (path, title) => {
     stubApi(member)
     renderAt(path)
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(title)
-    expect(screen.getByText(zhCN.common.comingSoon)).toBeInTheDocument()
+    expect(await screen.findByText(zhCN.edit.placeNotFound)).toBeInTheDocument()
   })
 
   it.each([

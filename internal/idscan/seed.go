@@ -77,6 +77,20 @@ const (
 	BakeryRecommendationUUID = "0190a1b2-0000-7000-8000-00000000e203"
 )
 
+// Uuids of seeded records for the probes of editing and deleting (T031): PrivatePlaceUUID is a place with two private
+// recommendations, MemberPrivateRecommendationUUID by the seeded member and MaintainerPrivateRecommendationUUID by the
+// seeded maintainer, so that each may delete their own while the other gets 404 whatever the order;
+// DoomedPlaceUUID is a place with a circle recommendation that the maintainer's probe deletes;
+// MemberSecretRecommendationUUID is the seeded member's private recommendation of another place, which no probe
+// deletes (the member edits it, the maintainer gets 404).
+const (
+	PrivatePlaceUUID                    = "0190a1b2-0000-7000-8000-00000000e301"
+	MemberPrivateRecommendationUUID     = "0190a1b2-0000-7000-8000-00000000e302"
+	MaintainerPrivateRecommendationUUID = "0190a1b2-0000-7000-8000-00000000e303"
+	DoomedPlaceUUID                     = "0190a1b2-0000-7000-8000-00000000e304"
+	MemberSecretRecommendationUUID      = "0190a1b2-0000-7000-8000-00000000e305"
+)
+
 // Seed writes made-up records into every OSFM collection of app, a bootstrapped app with the OSFM migrations
 // applied, including soft-deleted ones, and returns their internal IDs. It fails the test if a collection that is
 // not one of PocketBase's system collections is left without a record: a task that adds a collection adds its records
@@ -197,6 +211,25 @@ func Seed(t testing.TB, app core.App) *Seeded {
 		"name": "Test Corner Bakery", "lat": 31.235, "lon": 121.475, "precision": "exact", "category": "bakery"})
 	save(store.Recommendations, map[string]any{store.FieldUUID: BakeryRecommendationUUID, "place": unrecommended.Id,
 		"author": reset.Id, "display_as": "main", "attitude": "must_try", "visibility": "circle", "text": "Test bakery text"})
+
+	privatePlace := save(store.Places, map[string]any{store.FieldUUID: PrivatePlaceUUID, "name": "Test Quiet Teahouse",
+		"lat": 31.236, "lon": 121.476, "precision": "exact", "category": "cafe"})
+	save(store.Recommendations, map[string]any{store.FieldUUID: MemberPrivateRecommendationUUID,
+		"place": privatePlace.Id, "author": m, "display_as": "main", "attitude": "good", "visibility": "private",
+		"text": "Test member private text"})
+	save(store.Recommendations, map[string]any{store.FieldUUID: MaintainerPrivateRecommendationUUID,
+		"place": privatePlace.Id, "author": maintainer.Id, "display_as": "main", "attitude": "ok",
+		"visibility": "private", "text": "Test maintainer private text"})
+	doomed := save(store.Places, map[string]any{store.FieldUUID: DoomedPlaceUUID, "name": "Test Doomed Diner",
+		"lat": 31.237, "lon": 121.477, "precision": "exact", "category": "restaurant"})
+	save(store.Recommendations, map[string]any{"place": doomed.Id, "author": reset.Id, "display_as": "main",
+		"attitude": "ok", "visibility": "circle", "text": "Test doomed text"})
+
+	secret := save(store.Places, map[string]any{"name": "Test Hidden Courtyard", "lat": 31.238, "lon": 121.478,
+		"precision": "area"})
+	save(store.Recommendations, map[string]any{store.FieldUUID: MemberSecretRecommendationUUID, "place": secret.Id,
+		"author": m, "display_as": "pseudonym", "attitude": "must_try", "visibility": "private",
+		"text": "Test secret text"})
 
 	// The single settings row exists from the migration; give it a made-up name and city.
 	settings, err := app.FindRecordById(store.InstanceSettings, store.SettingsID)

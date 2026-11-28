@@ -419,25 +419,10 @@ func saveRecommendation(tx core.App, place, member *core.Record, rec domain.Reco
 	if err != nil {
 		return nil, err
 	}
-	sources := make([]map[string]any, 0, len(rec.Sources))
-	for _, s := range rec.Sources {
-		src := map[string]any{"kind": s.Kind}
-		if s.URL != "" {
-			src["url"] = s.URL
-		}
-		if s.Excerpt != "" {
-			src["excerpt"] = s.Excerpt
-		}
-		sources = append(sources, src)
-	}
 	r.Load(map[string]any{
-		"place": place.Id, "author": member.Id, "display_as": rec.DisplayAs, "attitude": rec.Attitude,
-		"visibility": rec.Visibility, "text": rec.Text, "dishes": rec.Dishes, "time_slots": rec.TimeSlots,
-		"season": rec.Season, "sources": sources,
+		"place": place.Id, "author": member.Id, "display_as": rec.DisplayAs, "visibility": rec.Visibility,
 	})
-	if rec.VisitedOn != "" {
-		r.Set("visited_on", rec.VisitedOn+" 00:00:00.000Z")
-	}
+	setRecommendationContent(r, rec)
 	if err := tx.Save(r); err != nil {
 		return nil, err
 	}

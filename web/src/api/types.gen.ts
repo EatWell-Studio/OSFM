@@ -1243,8 +1243,9 @@ export interface ProfileUpdate {
 
 /**
  * RecommendationView is a recommendation as every response shows it (architecture §3.2): the signature the server
- * decided, the content, and whether the caller wrote it. It never carries the author's uuid or internal ID, the
- * signature kind (main name or pseudonym), editors or reporters (privacy invariants 1, 2, 5).
+ * decided, the content, and whether the caller wrote it. It never carries the author's uuid or internal ID, editors or
+ * reporters, nor the signature kind (main name or pseudonym) of anyone else's recommendation (privacy invariants 1, 2,
+ * 5).
  */
 export interface RecommendationView {
   uuid: string;
@@ -1283,6 +1284,11 @@ export interface RecommendationView {
    */
   visibility?: string;
   /**
+   * DisplayAs is given to the author only (main or pseudonym), for their edit form, which shows the signature it
+   * cannot change (M2-Q2). Telling anyone else would tell them that a name is someone's pseudonym (E2, M2-Q7).
+   */
+  displayAs?: string;
+  /**
    * Hidden is given only for a hidden recommendation, which only its author and the maintainers see (C6).
    */
   hidden?: HiddenInfo;
@@ -1310,6 +1316,176 @@ export interface Source {
 export interface HiddenInfo {
   kind: string;
   reason?: string;
+}
+
+//////////
+// source: recommendations.go
+
+/**
+ * RecommendationPath is POST: an edit of the recommendation {uuid} ([RecommendationInput] → [RecommendationView]).
+ */
+export const RecommendationPath = "/api/osfm/recommendations/{uuid}";
+/**
+ * RecommendationRevisionsPath is GET: the revisions of the recommendation {uuid} ([RecommendationRevisions]).
+ */
+export const RecommendationRevisionsPath = "/api/osfm/recommendations/{uuid}/revisions";
+/**
+ * RecommendationDeletePath is POST, without a body: the author deletes the recommendation {uuid}
+ * ([DeletedRecommendation]).
+ */
+export const RecommendationDeletePath = "/api/osfm/recommendations/{uuid}/delete";
+/**
+ * PlaceEditPath is POST: changes of the place {uuid}'s fields ([EditPlaceRequest] → [PlaceCard]). GET of the same
+ * path is the card (map.go).
+ */
+export const PlaceEditPath = "/api/osfm/places/{uuid}";
+/**
+ * PlaceDeletePath is POST (maintainers): deletes the place {uuid} ([DeletePlaceRequest] → [DeletedPlace]).
+ */
+export const PlaceDeletePath = "/api/osfm/places/{uuid}/delete";
+/**
+ * Error codes of this feature, besides invalid_request (with the field, [InvalidField]), outside_cities, not_found and
+ * forbidden.
+ */
+/**
+ * CodeLandmarkCycle (400): the landmark place is the place itself, or its landmarks lead back to it.
+ */
+export const CodeLandmarkCycle = "landmark_cycle";
+/**
+ * AuditRecommendationEdit: a maintainer edited someone's recommendation (details: fields, the content fields that
+ * changed). The author's own edits are not audited: the revisions keep them.
+ */
+export const AuditRecommendationEdit = "recommendations.edit";
+/**
+ * AuditPlaceEdit: a member changed a place's fields (details: fields, the fields that changed; never the values).
+ */
+export const AuditPlaceEdit = "places.edit";
+/**
+ * AuditPlaceDelete: a maintainer deleted a place (details: reason).
+ */
+export const AuditPlaceDelete = "places.delete";
+/**
+ * Editor roles of a revision ([Revision].EditorRole): the values of recommendation_revisions.editor_role.
+ */
+export const EditorRoleAuthor = "author";
+/**
+ * Editor roles of a revision ([Revision].EditorRole): the values of recommendation_revisions.editor_role.
+ */
+export const EditorRoleMaintainer = "maintainer";
+/**
+ * LandmarkNone is the landmark type of an [EditPlaceRequest] that removes the place's landmark.
+ */
+export const LandmarkNone = "none";
+/**
+ * MaxPlaceDeleteReasonLength is the limit of the reason of a place's deletion, in characters.
+ */
+export const MaxPlaceDeleteReasonLength = 500;
+/**
+ * Place fields as [AuditPlaceEdit] lists them: the names of the request (the coordinates are one field).
+ */
+export const PlaceFieldName = "name";
+/**
+ * Place fields as [AuditPlaceEdit] lists them: the names of the request (the coordinates are one field).
+ */
+export const PlaceFieldAliases = "aliases";
+/**
+ * Place fields as [AuditPlaceEdit] lists them: the names of the request (the coordinates are one field).
+ */
+export const PlaceFieldCoordinates = "coordinates";
+/**
+ * Place fields as [AuditPlaceEdit] lists them: the names of the request (the coordinates are one field).
+ */
+export const PlaceFieldPrecision = "precision";
+/**
+ * Place fields as [AuditPlaceEdit] lists them: the names of the request (the coordinates are one field).
+ */
+export const PlaceFieldPositionNote = "positionNote";
+/**
+ * Place fields as [AuditPlaceEdit] lists them: the names of the request (the coordinates are one field).
+ */
+export const PlaceFieldLandmark = "landmark";
+/**
+ * Place fields as [AuditPlaceEdit] lists them: the names of the request (the coordinates are one field).
+ */
+export const PlaceFieldCategory = "category";
+/**
+ * Place fields as [AuditPlaceEdit] lists them: the names of the request (the coordinates are one field).
+ */
+export const PlaceFieldCuisine = "cuisine";
+/**
+ * RecommendationRevisions is GET [RecommendationRevisionsPath]: the revisions, newest first.
+ */
+export interface RecommendationRevisions {
+  revisions: Revision[];
+}
+/**
+ * Revision is one edit of a recommendation: when, by whom as a role, and the content as it was before the edit. The
+ * current content is the recommendation itself; the oldest revision holds the content as it was first written.
+ */
+export interface Revision {
+  uuid: string;
+  createdAt: string /* RFC 3339 */;
+  /**
+   * EditorRole is EditorRoleAuthor or EditorRoleMaintainer; never who.
+   */
+  editorRole: string;
+  content: RevisionContent;
+}
+/**
+ * RevisionContent is a recommendation's content as a revision keeps it: no signature, no signature kind, no
+ * visibility.
+ */
+export interface RevisionContent {
+  attitude: string;
+  text: string;
+  dishes: string[];
+  timeSlots: string[];
+  season: string;
+  sources: Source[];
+  /**
+   * VisitedOn is YYYY-MM-DD; empty when not given.
+   */
+  visitedOn?: string;
+}
+/**
+ * DeletedRecommendation is the response of POST [RecommendationDeletePath].
+ */
+export interface DeletedRecommendation {
+  recommendation: string;
+}
+/**
+ * EditPlaceRequest is the body of POST [PlaceEditPath]: the fields to change, each as in [CreatePlaceRequest]; a
+ * field left out stays as it is. Lat and Lon go together; SourceCoord says how new coordinates were entered.
+ */
+export interface EditPlaceRequest {
+  name?: string;
+  aliases?: string[];
+  lat?: number /* float64 */;
+  lon?: number /* float64 */;
+  precision?: string;
+  positionNote?: string;
+  /**
+   * Landmark replaces the landmark; {type: "none"} (LandmarkNone) removes it.
+   */
+  landmark?: LandmarkInput;
+  category?: string;
+  cuisine?: string[];
+  sourceCoord?: SourceCoordInput;
+}
+/**
+ * DeletePlaceRequest is the body of POST [PlaceDeletePath].
+ */
+export interface DeletePlaceRequest {
+  /**
+   * Reason is for the audit log; required, at most MaxPlaceDeleteReasonLength characters.
+   */
+  reason: string;
+}
+/**
+ * DeletedPlace is the response of POST [PlaceDeletePath].
+ */
+export interface DeletedPlace {
+  place: string;
 }
 
 //////////

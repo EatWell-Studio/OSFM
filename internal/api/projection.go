@@ -11,8 +11,9 @@ import (
 )
 
 // RecommendationView is a recommendation as every response shows it (architecture §3.2): the signature the server
-// decided, the content, and whether the caller wrote it. It never carries the author's uuid or internal ID, the
-// signature kind (main name or pseudonym), editors or reporters (privacy invariants 1, 2, 5).
+// decided, the content, and whether the caller wrote it. It never carries the author's uuid or internal ID, editors or
+// reporters, nor the signature kind (main name or pseudonym) of anyone else's recommendation (privacy invariants 1, 2,
+// 5).
 type RecommendationView struct {
 	UUID string `json:"uuid"`
 	// DisplayName is the main name or the pseudonym; empty when AuthorLeft.
@@ -37,6 +38,9 @@ type RecommendationView struct {
 	IsMine bool `json:"isMine"`
 	// Visibility is given to the author only (private or circle), for their own badge and edit form.
 	Visibility string `json:"visibility,omitempty"`
+	// DisplayAs is given to the author only (main or pseudonym), for their edit form, which shows the signature it
+	// cannot change (M2-Q2). Telling anyone else would tell them that a name is someone's pseudonym (E2, M2-Q7).
+	DisplayAs string `json:"displayAs,omitempty"`
 	// Hidden is given only for a hidden recommendation, which only its author and the maintainers see (C6).
 	Hidden *HiddenInfo `json:"hidden,omitempty"`
 }
@@ -132,6 +136,7 @@ func recommendationView(v domain.Viewer, r *core.Record, author domain.Author) R
 	}
 	if view.IsMine {
 		view.Visibility = r.GetString("visibility")
+		view.DisplayAs = r.GetString("display_as")
 	}
 	if store.IsHidden(r) && (view.IsMine || v.Maintainer) {
 		kind := r.GetString("hidden_kind")

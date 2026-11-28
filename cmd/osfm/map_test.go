@@ -358,18 +358,20 @@ func TestMapSignatures(t *testing.T) {
 }
 
 // TestMapNoMemberData: no response of the map, the card or the signatures carries a member's uuid, login name or
-// internal ID, the signature kind, or an external link next to a pseudonym; a main-name recommendation has its link.
+// internal ID, the signature kind of someone else's recommendation, or an external link next to a pseudonym; a
+// main-name recommendation has its link. (The author's own recommendations carry their signature kind, for the
+// author's edit form: every recommendation on these cards is the author's.)
 func TestMapNoMemberData(t *testing.T) {
 	a := testapp.Start(t, testapp.Options{Bind: bind})
-	var bodies []string
+	bodies := map[testapp.Identity][]string{}
 	for _, id := range []testapp.Identity{testapp.Member, testapp.Author, testapp.Maintainer} {
 		c := a.As(id)
-		bodies = append(bodies, c.Get(mapPath(cityParams())).Expect(http.StatusOK).Body.String(),
+		bodies[id] = append(bodies[id], c.Get(mapPath(cityParams())).Expect(http.StatusOK).Body.String(),
 			c.Get(signaturesPath()).Expect(http.StatusOK).Body.String())
 		for _, place := range []*core.Record{a.Place, a.PseudonymPlace, a.PrivatePlace} {
 			r := c.Get(cardPath(place.GetString(store.FieldUUID)))
 			if r.Code == http.StatusOK {
-				bodies = append(bodies, r.Body.String())
+				bodies[id] = append(bodies[id], r.Body.String())
 			}
 		}
 		pen := testapp.Decode[api.PlaceCard](c.Get(cardPath(a.PseudonymPlace.GetString(store.FieldUUID))))
@@ -385,12 +387,17 @@ func TestMapNoMemberData(t *testing.T) {
 	for _, m := range []*core.Record{a.Member, a.Author, a.Maintainer} {
 		forbidden = append(forbidden, m.GetString(store.FieldUUID), m.GetString("login_name"))
 	}
-	forbidden = append(forbidden, `"author"`, `"authorId"`, `"display_as"`, `"displayAs"`, `"editor"`, `"reporter"`,
-		domain.SignAsPseudonym)
-	for _, body := range bodies {
-		for _, s := range forbidden {
-			if strings.Contains(body, s) {
-				t.Errorf("a response contains %q: %s", s, body)
+	forbidden = append(forbidden, `"author"`, `"authorId"`, `"display_as"`, `"editor"`, `"reporter"`)
+	for id, list := range bodies {
+		check := forbidden
+		if id != testapp.Author {
+			check = append(slices.Clone(forbidden), `"displayAs"`, domain.SignAsPseudonym)
+		}
+		for _, body := range list {
+			for _, s := range check {
+				if strings.Contains(body, s) {
+					t.Errorf("%s: a response contains %q: %s", id, s, body)
+				}
 			}
 		}
 	}

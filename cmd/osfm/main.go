@@ -60,7 +60,11 @@ func main() {
 
 // bind registers OSFM's hooks and routes on app. Every OSFM route is registered here, in the OnServe hook: the tests
 // boot an app through bind, so that what they check (such as the internal ID scan) is what `osfm serve` serves.
-func bind(app core.App, cfg *config.Config) {
+func bind(app core.App, cfg *config.Config) { bindWith(app, cfg, nil) }
+
+// bindWith is bind with the per-member budgets of internal/api (nil: the defaults). Only the internal ID scan sets
+// them, so that its probes of every feature, as one member, are not cut short by the write budget.
+func bindWith(app core.App, cfg *config.Config, limits *api.Limits) {
 	// The data directory and the keys are prepared when the app bootstraps, before PocketBase opens its database, so
 	// that `osfm --help` and `osfm --version` leave the file system alone.
 	var keys *config.Keys
@@ -115,7 +119,7 @@ func bind(app core.App, cfg *config.Config) {
 		}, SetupCodeFile: setupCodeFile(cfg)})
 	// The OSFM features under /api/osfm/ (internal/api): the instance settings, places and recommendations, and the
 	// rest of M2, one register function per feature.
-	api.Bind(app, api.Options{Config: cfg})
+	api.Bind(app, api.Options{Config: cfg, Limits: limits})
 	// The web app on every path the API does not answer (client-side routes fall back to index.html, missing files get
 	// 404), and the security headers of the main listener (§4.7).
 	webapp.Bind(app, webapp.Options{FS: web.FS(), HSTS: cfg.PublicHTTPS()})
