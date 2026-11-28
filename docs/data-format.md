@@ -205,7 +205,7 @@ OSFM 实例导出的文件格式：字段、版本与许可。架构上的位置
 | `account.externalLinks` | 自己填写的外部链接 `[{url, label?}]`，最多 5 条 |
 | `account.role` | `member` 或 `maintainer` |
 | `account.joinedAt` | 加入时间 |
-| `account.invitedBy` | 邀请人的主名；第一个维护者为空字符串 |
+| `account.invitedBy` | 邀请人的主名；第一个维护者为空字符串，邀请人自己退出了圈子时也为空（退出成员的主名只有维护者看得到） |
 | `invites[]` | 自己创建的邀请，新的在前：`uuid`、`state`（`active`、`used`、`expired`、`revoked`）、`createdAt`、`expiresAt`、`usedAt`、`revokedAt`。邀请码本身只在创建时出现一次，不在导出里 |
 | `credentials[]` | 登录方式，旧的在前：`kind`（`passkey` 或 `password_totp`）、`deviceName`（passkey 的名称，密码 + TOTP 为空）、`createdAt`、`lastUsedAt`（最近一次用它登录或再次验证的日期，UTC 零点；从未用过为 `null`） |
 | `recommendations[]` | 自己的推荐，新的在前，包括私密的、被隐藏的、用化名署名的，以及所在地点已被删除的 |
