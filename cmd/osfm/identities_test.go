@@ -7,6 +7,7 @@ import (
 
 	"github.com/EatWell-Studio/OSFM/internal/api"
 	"github.com/EatWell-Studio/OSFM/internal/auth"
+	"github.com/EatWell-Studio/OSFM/internal/domain"
 	"github.com/EatWell-Studio/OSFM/internal/settings"
 	"github.com/EatWell-Studio/OSFM/internal/store"
 	"github.com/EatWell-Studio/OSFM/internal/testapp"
@@ -95,6 +96,48 @@ func TestIdentities(t *testing.T) {
 				nil)
 		}, map[testapp.Identity]int{anon: 401, member: 403, author: 403, maintainer: 200}},
 
+		// Editing, revisions and deleting (T031). Deleting gets a new recommendation or place for every call.
+		{"editing the author's recommendation", func(c *testapp.Client) *testapp.Response {
+			return c.Post(strings.Replace(api.RecommendationPath, "{uuid}", a.Recommendation.GetString(store.FieldUUID), 1),
+				api.RecommendationInput{Attitude: domain.AttitudeGood, Text: "Test edited text"})
+		}, map[testapp.Identity]int{anon: 401, member: 403, author: 200, maintainer: 200}},
+		{"editing the author's private recommendation", func(c *testapp.Client) *testapp.Response {
+			return c.Post(strings.Replace(api.RecommendationPath, "{uuid}",
+				a.PrivateRecommendation.GetString(store.FieldUUID), 1),
+				api.RecommendationInput{Attitude: domain.AttitudeOK, Text: "Test edited private text"})
+		}, map[testapp.Identity]int{anon: 401, member: 404, author: 200, maintainer: 404}},
+		{"changing the visibility of the author's recommendation", func(c *testapp.Client) *testapp.Response {
+			return c.Post(strings.Replace(api.RecommendationPath, "{uuid}", a.Recommendation.GetString(store.FieldUUID), 1),
+				api.RecommendationInput{Attitude: domain.AttitudeGood, Text: "Test edited text",
+					Visibility: domain.VisibilityCircle})
+		}, map[testapp.Identity]int{anon: 401, member: 403, author: 200, maintainer: 403}},
+		{"the revisions of the author's recommendation", func(c *testapp.Client) *testapp.Response {
+			return c.Get(strings.Replace(api.RecommendationRevisionsPath, "{uuid}",
+				a.Recommendation.GetString(store.FieldUUID), 1))
+		}, map[testapp.Identity]int{anon: 401, member: 200, author: 200, maintainer: 200}},
+		{"the revisions of the author's private recommendation", func(c *testapp.Client) *testapp.Response {
+			return c.Get(strings.Replace(api.RecommendationRevisionsPath, "{uuid}",
+				a.PrivateRecommendation.GetString(store.FieldUUID), 1))
+		}, map[testapp.Identity]int{anon: 401, member: 404, author: 200, maintainer: 404}},
+		{"deleting a recommendation of the author", func(c *testapp.Client) *testapp.Response {
+			place := a.SeedPlace(testapp.PlaceSeed{Name: "Test Short-lived Place"})
+			rec := a.SeedRecommendation(testapp.RecommendationSeed{Place: place, Author: a.Author})
+			return c.Post(strings.Replace(api.RecommendationDeletePath, "{uuid}", rec.GetString(store.FieldUUID), 1), nil)
+		}, map[testapp.Identity]int{anon: 401, member: 403, author: 200, maintainer: 403}},
+		{"editing a place", func(c *testapp.Client) *testapp.Response {
+			return c.Post(strings.Replace(api.PlaceEditPath, "{uuid}", a.Place.GetString(store.FieldUUID), 1),
+				api.EditPlaceRequest{PositionNote: new(string)})
+		}, map[testapp.Identity]int{anon: 401, member: 200, author: 200, maintainer: 200}},
+		{"editing a place only the author sees", func(c *testapp.Client) *testapp.Response {
+			return c.Post(strings.Replace(api.PlaceEditPath, "{uuid}", a.PrivatePlace.GetString(store.FieldUUID), 1),
+				api.EditPlaceRequest{PositionNote: new(string)})
+		}, map[testapp.Identity]int{anon: 401, member: 404, author: 200, maintainer: 404}},
+		{"deleting a place", func(c *testapp.Client) *testapp.Response {
+			place := a.SeedPlace(testapp.PlaceSeed{Name: "Test Short-lived Place"})
+			a.SeedRecommendation(testapp.RecommendationSeed{Place: place, Author: a.Member})
+			return c.Post(strings.Replace(api.PlaceDeletePath, "{uuid}", place.GetString(store.FieldUUID), 1),
+				api.DeletePlaceRequest{Reason: "Test reason"})
+		}, map[testapp.Identity]int{anon: 401, member: 403, author: 403, maintainer: 200}},
 		{"my personal data export", func(c *testapp.Client) *testapp.Response { return c.Get(api.PersonalExportPath) },
 			map[testapp.Identity]int{anon: 401, member: 200, author: 200, maintainer: 200}},
 		// Backups (T042): maintainers only; creating needs a fresh proof, which a new session has.

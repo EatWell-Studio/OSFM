@@ -12,6 +12,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
 
+	"github.com/EatWell-Studio/OSFM/internal/api"
 	"github.com/EatWell-Studio/OSFM/internal/auth"
 	"github.com/EatWell-Studio/OSFM/internal/config"
 	"github.com/EatWell-Studio/OSFM/internal/federation"
@@ -115,7 +116,7 @@ func sessionHeader(t testing.TB, app core.App, member *core.Record) (http.Header
 func bootForScan(t *testing.T) (app core.App, seeded *idscan.Seeded, pbRoutes, osfmRoutes []idscan.Route,
 	h http.Handler) {
 	t.Helper()
-	app, _, seeded, r := bootServed(t, true)
+	app, _, seeded, r := bootServedWith(t, true, &scanLimits)
 
 	// PocketBase's own routes are the ones the same steps register on an app without OSFM.
 	plain := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
@@ -151,6 +152,21 @@ func bootForScan(t *testing.T) (app core.App, seeded *idscan.Seeded, pbRoutes, o
 func bootServed(t *testing.T, seed bool) (app core.App, cfg *config.Config, seeded *idscan.Seeded,
 	r *router.Router[*core.RequestEvent]) {
 	t.Helper()
+	return bootServedWith(t, seed, nil)
+}
+
+// scanLimits are the per-member budgets of the scan's instance: the default write budget, large enough for the
+// probes of every feature together, which each identity sends as one member.
+var scanLimits = func() api.Limits {
+	l := api.DefaultLimits()
+	l.Writes.Burst = 1000
+	return l
+}()
+
+// bootServedWith is bootServed with the per-member budgets limits (nil: the defaults).
+func bootServedWith(t *testing.T, seed bool, limits *api.Limits) (app core.App, cfg *config.Config,
+	seeded *idscan.Seeded, r *router.Router[*core.RequestEvent]) {
+	t.Helper()
 	dir := t.TempDir()
 	// The place search's upstream services at an address nothing listens on: no test reaches the public ones.
 	cfg, err := config.Parse(testapp.UnreachableSearch(func(name string) (string, bool) {
@@ -163,7 +179,7 @@ func bootServed(t *testing.T, seed bool) (app core.App, cfg *config.Config, seed
 		t.Fatal(err)
 	}
 	app = core.NewBaseApp(core.BaseAppConfig{DataDir: cfg.PBDataDir()})
-	bind(app, cfg)
+	bindWith(app, cfg, limits)
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}
