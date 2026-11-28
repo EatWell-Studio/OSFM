@@ -351,9 +351,17 @@ func removalWithHide(tx core.App, memberID string) (*removedWithHide, error) {
 	return &removedWithHide{actor: entry.GetString("actor"), reason: details.Reason}, nil
 }
 
-// notifyAuthor writes a notice of kind about rec for its author, through tx.
+// notifyAuthor writes a notice of kind about rec for its author, through tx. An author who left or was removed gets
+// none: nobody could ever read it (and leaving deletes the member's notices, T038).
 func notifyAuthor(tx core.App, rec *core.Record, kind string) error {
-	return domain.Notify(store.NoticesIn(tx), rec.GetString("author"), kind, rec.GetString(store.FieldUUID))
+	author, err := tx.FindRecordById(store.Members, rec.GetString("author"))
+	if err != nil {
+		return err
+	}
+	if !auth.CanSignIn(author) {
+		return nil
+	}
+	return domain.Notify(store.NoticesIn(tx), author.Id, kind, rec.GetString(store.FieldUUID))
 }
 
 // viewOf projects rec for v after a change; nil when v may not see it any more.

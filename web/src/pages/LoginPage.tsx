@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useSearchParams } from 'react-router'
+import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { PageHeading } from '@/components/PageHeading'
 import { Button } from '@/components/ui/button'
 import { PasskeySignIn } from '@/login/PasskeySignIn'
@@ -10,6 +10,7 @@ import { PasswordSignIn } from '@/login/PasswordSignIn'
 import { RecoverySignIn } from '@/login/RecoverySignIn'
 import { sanitizeNext } from '@/lib/next'
 import { type Me, sessionQueryKey } from '@/session/session'
+import type { SignedOutState } from '@/session/useLogout'
 import { useSession } from '@/session/useSession'
 
 /** The ways to sign in (D4); each is its own component, the page only offers the choice. */
@@ -43,7 +44,10 @@ const methods: {
  */
 export function LoginPage() {
   const { t } = useTranslation('auth')
+  const { t: tLeave } = useTranslation('leave')
   const [searchParams] = useSearchParams()
+  // After leaving the circle (T038) the page says so.
+  const left = (useLocation().state as SignedOutState | null)?.left === true
   const session = useSession()
   const queryClient = useQueryClient()
   const [method, setMethod] = useState('password')
@@ -95,6 +99,11 @@ export function LoginPage() {
     <>
       <PageHeading>{t('login.title')}</PageHeading>
       <div className="flex flex-col gap-4 px-4 pb-4">
+        {left && (
+          <p role="status" className="rounded-lg border border-primary/40 p-3 text-sm">
+            {tLeave('done')}
+          </p>
+        )}
         {methods.length > 1 && (
           <div role="group" aria-label={t('login.method')} className="flex flex-wrap gap-2">
             {methods.map((m) => (

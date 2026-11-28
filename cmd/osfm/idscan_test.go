@@ -269,8 +269,15 @@ func TestNoInternalIDsInResponses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			n := 0
 			for _, p := range reqs {
-				send := func(r idscan.Request) {
+				send := func(r idscan.Request, sender string) {
 					header, created := identity(t, app, seeded)
+					if sender != "" {
+						member, err := store.FindByUUID(app, store.Members, sender)
+						if err != nil {
+							t.Fatal(err)
+						}
+						header, created = sessionHeader(t, app, member)
+					}
 					r.Header = r.Header.Clone()
 					if r.Header == nil {
 						r.Header = http.Header{}
@@ -289,13 +296,20 @@ func TestNoInternalIDsInResponses(t *testing.T) {
 				case name == "member" && p.MemberStatus != 0:
 					r.Status = p.MemberStatus
 				}
-				send(r)
-				if name != "anonymous" && r.Header.Get(auth.CSRFHeader) != "" {
-					r.Header = r.Header.Clone()
-					r.Header.Del(auth.CSRFHeader)
-					r.Status = http.StatusForbidden
-					send(r)
+				sender := ""
+				if name == "member" {
+					sender = p.MemberSession
 				}
+				// Without the X-OSFM header first, as the caller's own identity: a probe whose sender leaves the
+				// circle (MemberSession) can be sent only once.
+				if name != "anonymous" && r.Header.Get(auth.CSRFHeader) != "" {
+					bare := r
+					bare.Header = r.Header.Clone()
+					bare.Header.Del(auth.CSRFHeader)
+					bare.Status = http.StatusForbidden
+					send(bare, "")
+				}
+				send(r, sender)
 			}
 			t.Logf("%d responses from %d OSFM and %d PocketBase routes checked for %d internal IDs", n,
 				len(osfmRoutes), len(pbRoutes), len(seeded.IDs))

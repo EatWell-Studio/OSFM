@@ -126,6 +126,10 @@ type Request struct {
 	// where members and maintainers may do different things (a member's request for another member's object is 404).
 	// The scan of cmd/osfm applies it; Scan itself checks Status only.
 	MemberStatus int
+	// MemberSession, when not empty, is the uuid of a seeded member who sends the probe instead of the member identity,
+	// with a new session of their own: for a probe that ends the sender's membership (leaving the circle), which the
+	// member identity must survive. The scan of cmd/osfm applies it (MemberStatus still applies); Scan ignores it.
+	MemberSession string
 }
 
 func (r Request) String() string {

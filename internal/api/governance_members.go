@@ -656,6 +656,10 @@ func handleMemberRole(e *core.RequestEvent) error {
 			if n == 0 {
 				return &errConflict{CodeLastMaintainer}
 			}
+			// The reset links they made as a maintainer stop working with the role (T038).
+			if err := auth.RevokeResetLinksCreatedBy(tx, m, actor, auth.ResetLinkRevokeCreatorDemoted); err != nil {
+				return err
+			}
 		}
 		return store.WriteAudit(tx, actor, AuditMemberRole, store.Members, id, map[string]any{"from": from, "to": req.Role})
 	})

@@ -1,3 +1,26 @@
 {
-  "title": "Leave the circle"
+  "title": "Leave the circle",
+  "intro": "Once you leave, you are no longer a member of this circle: every way to sign in to this account (password with authenticator app, passkeys) and your recovery codes are deleted, you are signed out on every device at once, and you cannot sign in again. Your login name will not be given to anyone else; to join again you need a new invite and a new account.",
+  "also": "Your external links, notices and open reports are deleted as well, and your unused invites are revoked. Your main name stays only in the maintainers' member list and invite tree; it is not shown on recommendations.",
+  "exportFirst": "After leaving you can no longer export your data: download a copy first.",
+  "export": "Download my data first (JSON)",
+  "exporting": "Preparing…",
+  "exportError": "The export could not be downloaded. Please try again.",
+  "recommendations": "What happens to your recommendations?",
+  "keep": "Keep",
+  "keepHint": "Recommendations the circle can see stay on the map: those under your main name are shown as by a member who left, those under your pseudonym keep the pseudonym. Private recommendations, which only you can see, are deleted.",
+  "delete": "Delete all",
+  "deleteHint": "All your recommendations (pseudonym, private and hidden ones included) are deleted: their content is erased along with their edit history, and they disappear from the map, cards, counts and exports.",
+  "maintainerNote": "You are a maintainer. If you are the circle's only maintainer, make another member a maintainer on the admin page before you leave.",
+  "start": "Leave the circle…",
+  "confirmKeep": "Leave the circle and keep your recommendations? This cannot be undone.",
+  "confirmDelete": "Leave the circle and delete all your recommendations? This cannot be undone.",
+  "confirm": "Leave",
+  "leaving": "Leaving…",
+  "cancel": "Cancel",
+  "done": "You have left the circle. The data kept on this device has been cleared.",
+  "errors": {
+    "lastMaintainer": "You are the circle's only maintainer and cannot leave now. Make another member a maintainer on the admin page first.",
+    "generic": "Leaving did not work. Please try again."
+  }
 }

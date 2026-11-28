@@ -58,6 +58,10 @@ const (
 	// RemovableMemberUUID is the uuid of a seeded member in the circle, invited by the maintainer, whom the probes of
 	// the removal route remove (no other probe names them).
 	RemovableMemberUUID = "0190a1b2-0000-7000-8000-00000000d004"
+	// LeavingMemberUUID is the uuid of a seeded member in the circle, with a passkey, a recovery code, a notice and a
+	// recommendation of a place of their own, whom the probes of leaving the circle make leave (no other probe names
+	// them or their records).
+	LeavingMemberUUID = "0190a1b2-0000-7000-8000-00000000d005"
 )
 
 // NoticeUUID is the uuid of the seeded member's unread notice, which the seeded maintainer may not mark read.
@@ -137,6 +141,10 @@ func Seed(t testing.TB, app core.App) *Seeded {
 		"display_name": "Test Gone Away", "role": "member", "invited_by": maintainer.Id, "left_at": "2026-01-03 00:00:00Z"})
 	save(store.Members, map[string]any{store.FieldUUID: RemovableMemberUUID, "login_name": "test_removable",
 		"display_name": "Test Removable", "role": "member", "invited_by": maintainer.Id})
+	leaving := save(store.Members, map[string]any{store.FieldUUID: LeavingMemberUUID, "login_name": "test_leaving",
+		"display_name": "Test Leaving", "pseudonym": "Test Wanderer", "role": "member", "invited_by": maintainer.Id,
+		"external_links":      []map[string]any{{"url": "https://example.test/leaving"}},
+		"passkey_user_handle": "dGVzdC1sZWF2aW5nLWhhbmRsZS1ub3QtcmVhbCE"}) // #nosec G101 -- made up
 	left := save(store.Members, map[string]any{"login_name": "test_left", "display_name": "Test Left",
 		"role": "member", "invited_by": maintainer.Id})
 	deleted(left)
@@ -150,6 +158,9 @@ func Seed(t testing.TB, app core.App) *Seeded {
 		"device_name": "Test Phone", "last_used_at": "2026-01-01 00:00:00Z"})
 	save(store.Credentials, map[string]any{"member": maintainer.Id, "kind": "passkey", // #nosec G101 -- made up
 		"credential_id": "dGVzdC1jcmVkLW1haW50YWluZXI", "public_key": "dGVzdC1rZXk", "user_verified": true})
+	save(store.Credentials, map[string]any{"member": leaving.Id, "kind": "passkey", // #nosec G101 -- made up
+		"credential_id": "dGVzdC1jcmVkLWxlYXZpbmc", "public_key": "dGVzdC1rZXk", "user_verified": true})
+	save(store.RecoveryCodes, map[string]any{"member": leaving.Id, "code_hash": "test-hash-recovery-leaving"})
 	save(store.RecoveryCodes, map[string]any{"member": m, "code_hash": "test-hash-recovery"})
 	recoveryHash := sha256.Sum256([]byte(strings.ReplaceAll(RecoveryCode, "-", "")))
 	save(store.RecoveryCodes, map[string]any{"member": m, "code_hash": hex.EncodeToString(recoveryHash[:])})
@@ -206,6 +217,14 @@ func Seed(t testing.TB, app core.App) *Seeded {
 	save(store.Notices, map[string]any{store.FieldUUID: NoticeUUID, "member": m, "kind": "maintainer_edited",
 		"ref": rec.GetString(store.FieldUUID)})
 	save(store.Notices, map[string]any{"member": m, "kind": "test", "read_at": "2026-01-06 00:00:00Z"})
+
+	// The leaving member's recommendation, of a place nobody else recommends, and a notice about it.
+	leavingPlace := save(store.Places, map[string]any{"name": "Test Farewell Kitchen", "lat": 31.239, "lon": 121.479,
+		"precision": "exact", "category": "restaurant"})
+	farewell := save(store.Recommendations, map[string]any{"place": leavingPlace.Id, "author": leaving.Id,
+		"display_as": "main", "attitude": "good", "visibility": "circle", "text": "Test farewell text"})
+	save(store.Notices, map[string]any{"member": leaving.Id, "kind": "restored",
+		"ref": farewell.GetString(store.FieldUUID)})
 
 	unrecommended := save(store.Places, map[string]any{store.FieldUUID: UnrecommendedPlaceUUID,
 		"name": "Test Corner Bakery", "lat": 31.235, "lon": 121.475, "precision": "exact", "category": "bakery"})
