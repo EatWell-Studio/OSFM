@@ -259,17 +259,13 @@ func personalAccount(app core.App, m *core.Record) (PersonalAccount, error) {
 		JoinedAt:      joined.Time().UTC(),
 	}
 	if id := m.GetString("invited_by"); id != "" {
-		// The inviter's main name only, whether they are still in the circle or not; but not of an inviter who left
-		// by themselves, whose main name only maintainers see (M2-Q10).
+		// The inviter's main name only, and only while they are in the circle: the main name of a member who left,
+		// was removed or was deleted is for maintainers only (M2-Q10).
 		inviter, err := store.Query(app, store.Members).IncludeDeleted().
 			Where(dbx.HashExp{store.Members + ".id": id}).One()
 		switch {
 		case err == nil:
-			left, err := auth.LeftByThemselves(app, []*core.Record{inviter})
-			if err != nil {
-				return PersonalAccount{}, err
-			}
-			if !left[inviter.Id] {
+			if auth.CanSignIn(inviter) {
 				account.InvitedBy = inviter.GetString("display_name")
 			}
 		case !errors.Is(err, sql.ErrNoRows):

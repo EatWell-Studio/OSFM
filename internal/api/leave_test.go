@@ -376,18 +376,35 @@ func TestLeaveDelete(t *testing.T) {
 	a.CheckNoInternalIDs()
 }
 
-// TestLeaveRemovedStillNamed: a member removed by a maintainer (T035) is not one who left by themselves: the member
-// who invited them still sees who used the invite, as before.
-func TestLeaveRemovedStillNamed(t *testing.T) {
+// TestRemovedNotNamed: a member removed by a maintainer (T035) is named to maintainers only, as one who left by
+// themselves (M2-Q10): the member who invited them sees the invite as used by nobody named, and the members they
+// invited no longer find their main name in their personal export.
+func TestRemovedNotNamed(t *testing.T) {
 	t.Parallel()
 	a := start(t, api.DefaultLimits())
 	removed := addMember(t, a, "Removed", a.Member, auth.RoleMember)
 	usedInvite(t, a, a.Member, removed)
+	invitee := addMember(t, a, "Removed Invitee", removed, auth.RoleMember)
+	if ex := testapp.Decode[api.PersonalExport](a.SignedIn(invitee).Get(api.PersonalExportPath).
+		Expect(http.StatusOK)); ex.Account.InvitedBy != "Test Removed" {
+		t.Fatalf("before the removal, the invitee's export names %q", ex.Account.InvitedBy)
+	}
 	a.As(testapp.Maintainer).Post(memberPath(api.MemberRemovePath, removed),
 		api.RemoveMemberRequest{Recommendations: api.RecommendationsKeep, Reason: "Test reason"}).Expect(http.StatusOK)
-	list := testapp.Decode[auth.InviteList](a.As(testapp.Member).Get(auth.InvitesPath).Expect(http.StatusOK))
-	if len(list.Invites) != 1 || list.Invites[0].UsedBy == nil || list.Invites[0].UsedBy.UUID != uuidOf(removed) {
+
+	r := a.As(testapp.Member).Get(auth.InvitesPath).Expect(http.StatusOK)
+	list := testapp.Decode[auth.InviteList](r)
+	if len(list.Invites) != 1 || list.Invites[0].State != auth.InviteUsed || list.Invites[0].UsedBy != nil {
 		t.Errorf("the inviter's list: %+v", list.Invites)
+	}
+	exported := a.SignedIn(invitee).Get(api.PersonalExportPath).Expect(http.StatusOK)
+	if ex := testapp.Decode[api.PersonalExport](exported); ex.Account.InvitedBy != "" {
+		t.Errorf("the invitee's export names the removed inviter: %q", ex.Account.InvitedBy)
+	}
+	noneOf(t, []string{uuidOf(removed), `"Test Removed"`}, r, exported)
+	all := a.As(testapp.Maintainer).Get(auth.InvitesPath).Expect(http.StatusOK).Body.String()
+	if !strings.Contains(all, uuidOf(removed)) || !strings.Contains(all, "Test Removed") {
+		t.Error("the maintainers' invite list does not name the removed member")
 	}
 }
 
