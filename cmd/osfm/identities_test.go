@@ -25,6 +25,13 @@ func TestIdentities(t *testing.T) {
 		author     = testapp.Author
 		maintainer = testapp.Maintainer
 	)
+	// The roles as the members see them (first: the last case below makes the member and the author leave).
+	for id, role := range map[testapp.Identity]string{member: auth.RoleMember, author: auth.RoleMember,
+		maintainer: auth.RoleMaintainer} {
+		if me := testapp.Decode[auth.Me](a.As(id).Get(auth.MePath).Expect(http.StatusOK)); me.Role != role {
+			t.Errorf("%s: role %q, want %q", id, me.Role, role)
+		}
+	}
 	for _, tc := range []struct {
 		name string
 		send func(c *testapp.Client) *testapp.Response
@@ -161,6 +168,14 @@ func TestIdentities(t *testing.T) {
 		}, map[testapp.Identity]int{anon: 401, member: 403, author: 403, maintainer: 403}},
 		{"signing out", func(c *testapp.Client) *testapp.Response { return c.Post(auth.LogoutPath, nil) },
 			map[testapp.Identity]int{anon: 401, member: 204, author: 204, maintainer: 204}},
+		// Leaving the circle (T038): every member, with a fresh proof (a new session has one); the only maintainer may
+		// not. The last case: the member and the author leave for good.
+		{"leaving with an unknown choice", func(c *testapp.Client) *testapp.Response {
+			return c.Post(api.LeavePath, api.LeaveRequest{Recommendations: "hide"})
+		}, map[testapp.Identity]int{anon: 401, member: 400, author: 400, maintainer: 400}},
+		{"leaving the circle", func(c *testapp.Client) *testapp.Response {
+			return c.Post(api.LeavePath, api.LeaveRequest{Recommendations: api.LeaveKeep})
+		}, map[testapp.Identity]int{anon: 401, member: 200, author: 200, maintainer: 409}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, id := range testapp.Identities {
@@ -172,13 +187,6 @@ func TestIdentities(t *testing.T) {
 		})
 	}
 
-	// The roles as the members see them.
-	for id, role := range map[testapp.Identity]string{member: auth.RoleMember, author: auth.RoleMember,
-		maintainer: auth.RoleMaintainer} {
-		if me := testapp.Decode[auth.Me](a.As(id).Get(auth.MePath).Expect(http.StatusOK)); me.Role != role {
-			t.Errorf("%s: role %q, want %q", id, me.Role, role)
-		}
-	}
 	if got := a.Recommendation.GetString("author"); got != a.Author.Id {
 		t.Errorf("the seeded recommendation's author is %s, not the author identity", got)
 	}

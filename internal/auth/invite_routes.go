@@ -136,7 +136,7 @@ func handleListInvites(e *core.RequestEvent) error {
 	if err != nil {
 		return e.InternalServerError("", err)
 	}
-	infos, err := inviteInfos(e.App, invites)
+	infos, err := inviteInfos(e.App, invites, CurrentMember(e))
 	if err != nil {
 		return e.InternalServerError("", err)
 	}
@@ -167,7 +167,7 @@ func handleCreateInvite(e *core.RequestEvent) error {
 	case err != nil:
 		return e.InternalServerError("", err)
 	}
-	infos, err := inviteInfos(e.App, []*core.Record{invite})
+	infos, err := inviteInfos(e.App, []*core.Record{invite}, CurrentMember(e))
 	if err != nil {
 		return e.InternalServerError("", err)
 	}
@@ -192,7 +192,7 @@ func handleRevokeInvite(e *core.RequestEvent) error {
 	case err != nil:
 		return e.InternalServerError("", err)
 	}
-	infos, err := inviteInfos(e.App, []*core.Record{invite})
+	infos, err := inviteInfos(e.App, []*core.Record{invite}, CurrentMember(e))
 	if err != nil {
 		return e.InternalServerError("", err)
 	}
@@ -218,9 +218,11 @@ func handleCheckInvite(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, CheckInviteResponse{Valid: valid})
 }
 
-// inviteInfos projects invites for the list, with the inviter and the new member by uuid and main name. Members are
-// looked up soft-deleted ones included: the list keeps showing who invited and who joined.
-func inviteInfos(app core.App, invites []*core.Record) ([]InviteInfo, error) {
+// inviteInfos projects invites for viewer's list, with the inviter and the new member by uuid and main name. Members
+// are looked up soft-deleted ones included: the list keeps showing who invited and who joined. A member who left the
+// circle by themselves is named to maintainers only (M2-Q10, [LeftByThemselves]): to a member who invited them, the
+// invite shows as used by nobody named.
+func inviteInfos(app core.App, invites []*core.Record, viewer *core.Record) ([]InviteInfo, error) {
 	ids := map[string]bool{}
 	for _, inv := range invites {
 		for _, f := range []string{"created_by", "used_by"} {
@@ -239,8 +241,16 @@ func inviteInfos(app core.App, invites []*core.Record) ([]InviteInfo, error) {
 		if err != nil {
 			return nil, err
 		}
+		left := map[string]bool{}
+		if !IsMaintainer(viewer) {
+			if left, err = LeftByThemselves(app, members); err != nil {
+				return nil, err
+			}
+		}
 		for _, m := range members {
-			refs[m.Id] = &MemberRef{UUID: m.GetString(store.FieldUUID), DisplayName: m.GetString("display_name")}
+			if !left[m.Id] {
+				refs[m.Id] = &MemberRef{UUID: m.GetString(store.FieldUUID), DisplayName: m.GetString("display_name")}
+			}
 		}
 	}
 

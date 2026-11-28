@@ -75,7 +75,8 @@ type PersonalAccount struct {
 	// Role is "member" or "maintainer".
 	Role     string    `json:"role"`
 	JoinedAt time.Time `json:"joinedAt"`
-	// InvitedBy is the main name of the member who invited them; empty for the first maintainer.
+	// InvitedBy is the main name of the member who invited them; empty for the first maintainer, and when the inviter
+	// left the circle by themselves (M2-Q10).
 	InvitedBy string `json:"invitedBy"`
 }
 
@@ -258,12 +259,20 @@ func personalAccount(app core.App, m *core.Record) (PersonalAccount, error) {
 		JoinedAt:      joined.Time().UTC(),
 	}
 	if id := m.GetString("invited_by"); id != "" {
-		// The inviter's main name only, whether they are still in the circle or not.
+		// The inviter's main name only, whether they are still in the circle or not; but not of an inviter who left
+		// by themselves, whose main name only maintainers see (M2-Q10).
 		inviter, err := store.Query(app, store.Members).IncludeDeleted().
 			Where(dbx.HashExp{store.Members + ".id": id}).One()
-		if err == nil {
-			account.InvitedBy = inviter.GetString("display_name")
-		} else if !errors.Is(err, sql.ErrNoRows) {
+		switch {
+		case err == nil:
+			left, err := auth.LeftByThemselves(app, []*core.Record{inviter})
+			if err != nil {
+				return PersonalAccount{}, err
+			}
+			if !left[inviter.Id] {
+				account.InvitedBy = inviter.GetString("display_name")
+			}
+		case !errors.Is(err, sql.ErrNoRows):
 			return PersonalAccount{}, err
 		}
 	}

@@ -478,6 +478,46 @@ export const CodeExportUnknownCity = "unknown_city";
 export const ExportContentType = "application/geo+json";
 
 //////////
+// source: leave.go
+
+/**
+ * LeavePath is the route of leaving the circle.
+ */
+export const LeavePath = "/api/osfm/me/leave";
+/**
+ * LeaveDelete deletes all of them.
+ */
+export const LeaveDelete = "delete";
+/**
+ * LeaveKeep keeps the shared ones: main-name ones signed as by a member who left, pseudonym ones with the
+ * pseudonym. Private ones are deleted.
+ */
+export const LeaveKeep = "keep";
+/**
+ * LeaveRequest is the body of POST [LeavePath].
+ */
+export interface LeaveRequest {
+  /**
+   * Recommendations is LeaveDelete or LeaveKeep; required.
+   */
+  recommendations: string;
+}
+/**
+ * LeftCircle is the response of POST [LeavePath].
+ */
+export interface LeftCircle {
+  /**
+   * Recommendations is the choice made.
+   */
+  recommendations: string;
+  /**
+   * DeletedRecommendations is the number of the member's recommendations deleted: all of them with LeaveDelete,
+   * the private ones with LeaveKeep.
+   */
+  deletedRecommendations: number /* int */;
+}
+
+//////////
 // source: map.go
 
 /**
@@ -804,7 +844,8 @@ export interface PersonalAccount {
   role: string;
   joinedAt: string /* RFC 3339 */;
   /**
-   * InvitedBy is the main name of the member who invited them; empty for the first maintainer.
+   * InvitedBy is the main name of the member who invited them; empty for the first maintainer, and when the inviter
+   * left the circle by themselves (M2-Q10).
    */
   invitedBy: string;
 }
