@@ -19,6 +19,14 @@ function before(text: string): RegExp {
   return new RegExp('^' + (text.split('{{')[0] ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
 }
 
+/**
+ * The card's links other than "add my recommendation" (T030's slot), which a card without the member's own
+ * recommendation always has.
+ */
+function otherLinks(root: ParentNode): HTMLAnchorElement[] {
+  return Array.from(root.querySelectorAll('a')).filter((a) => !a.getAttribute('href')?.endsWith('/recommend'))
+}
+
 function rec(overrides: Partial<RecommendationView> = {}): RecommendationView {
   return {
     uuid: '0190a1b2-0000-7000-8000-00000000c001',
@@ -148,7 +156,7 @@ describe('the place card', () => {
     renderCard(card({ landmark: { type: 'text', text: 'Test <b>gate</b>\nnorth side' } }))
     expect(screen.getByText((_, el) => el?.tagName === 'DD' && el.textContent === 'Test <b>gate</b>\nnorth side'))
     // No link but the navigation apps'.
-    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).not.toContainEqual(
+    expect(otherLinks(document.body).map((l) => l.getAttribute('href'))).not.toContainEqual(
       expect.stringMatching(/^\//),
     )
   })
@@ -243,7 +251,7 @@ describe('the recommendations on the card', () => {
       }),
     )
     // In the recommendation (the card's own links, to the navigation apps, are tested in actions/NavigateShare.test.tsx).
-    const links = recElement(rec().uuid).querySelectorAll('a')
+    const links = otherLinks(recElement(rec().uuid))
     expect(links).toHaveLength(1)
     const link = links[0]
     expect(link).toHaveAttribute('href', 'https://example.org/test/post?id=1')
@@ -261,7 +269,8 @@ describe('the recommendations on the card', () => {
     expect(screen.getByText(text)).toBeInTheDocument()
     expect(screen.getByText('<i>Test</i> _Name_')).toBeInTheDocument()
     expect(screen.getByText('<u>Test</u>')).toBeInTheDocument()
-    expect(recElement(rec().uuid).querySelector('script, b, i, u, img, a')).toBeNull()
+    expect(recElement(rec().uuid).querySelector('script, b, i, u, img')).toBeNull()
+    expect(otherLinks(recElement(rec().uuid))).toHaveLength(0)
   })
 
   it('offers external links on a main-name signature only', () => {

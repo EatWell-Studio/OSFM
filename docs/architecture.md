@@ -62,7 +62,7 @@ flowchart LR
     root --- deploy["deploy/<br/>Dockerfile、Caddy 配置示例、瓦片裁剪脚本"]
     root --- tools["bin/<br/>仓库维护脚本"]
     root --- docs["docs/<br/>公开文档"]
-    internal --- p_config["config/<br/>环境变量配置、数据目录准备、实例密钥的生成与加载"]
+    internal --- p_config["config/<br/>环境变量配置、数据目录准备与锁、实例密钥的生成与加载"]
     internal --- p_boundary["boundary/<br/>PocketBase 边界：主监听端口只提供 /api/osfm/* 等，管理后台单独监听，日志设置"]
     internal --- p_webapp["webapp/<br/>主监听端口的前端文件服务（缓存、404）与安全响应头"]
     internal --- p_api["api/<br/>M2 功能的 HTTP 处理函数与请求/响应结构（对外的投影），每个功能一个文件"]
@@ -74,7 +74,8 @@ flowchart LR
     internal --- p_tiles["tiles/<br/>PMTiles 读取与瓦片服务"]
     internal --- p_geocode["geocode/<br/>搜索代理、缓存、限速"]
     internal --- p_geo["geo/<br/>坐标系转换（WGS-84 / GCJ-02 / BD-09）"]
-    internal --- p_export["export/<br/>GeoJSON / JSON 导出、备份"]
+    internal --- p_export["export/<br/>按层 GeoJSON 导出"]
+    internal --- p_backup["backup/<br/>备份 zip 的写出、检查与恢复"]
     internal --- p_fed["federation/<br/>/.well-known/osfm.json（联邦只预留）"]
     internal --- p_version["version/<br/>软件版本（发布时由标签写入）"]
     internal --- p_test["testapp/、pbtest/、idscan/<br/>只供测试：整实例启动与四种身份、迁移模板、内部 ID 扫描"]
@@ -104,7 +105,7 @@ PocketBase 作为 Go 库嵌入（`pocketbase.New()`），版本在 `go.mod` 中�
 | --- | --- |
 | SQLite 连接、事务、数据集合定义与 Go 迁移 | 自动生成的数据接口（`/api/collections/*`）：所有集合的访问规则都设为仅超级用户，客户端不可读写 |
 | 认证集合 `members`（只作成员表；成员的会话是 OSFM 自己的 `sessions` 集合，不用 PocketBase 的认证令牌，见 §3.3） | 内置登录方式：密码、邮箱验证码、OAuth2、MFA 全部关闭，对应接口不提供（见下） |
-| 备份（`app.CreateBackup`）、定时任务（清理过期会话、营业状态提示） | 实时订阅（不需要） |
+| 备份的格式（`pb_data` 的 zip，迁移前备份与 OSFM 备份的数据库部分都用它；写出由 OSFM 自己做，见 §3.8）、定时任务（清理过期会话、营业状态提示） | 实时订阅（不需要）；`app.CreateBackup`（文件权限与内容不合要求，§3.8） |
 | 限速设置：全局中间件，覆盖 `/api/osfm/*`，默认开启（见下） | 管理后台 `/_/` 与 PocketBase 自己的接口：主监听端口上不提供，见 §5.4 |
 | 请求日志：保留 7 天、不记录 IP（§3.9） | 文件存储（照片是 `C10`，P2） |
 
@@ -536,7 +537,11 @@ erDiagram
 
 - **导出**（`F1`）：地点层与推荐层分别导出为 GeoJSON FeatureCollection；属性使用 `osfm:` 前缀，文件头部带 `osfm:schema` 版本号和许可声明（地点层 ODbL 1.0 + OSM 署名，推荐层 CC BY-SA 4.0）。署名只输出显示名或化名，不输出成员 ID。个人数据导出（`E6`）为 JSON。格式见 [data-format.md](data-format.md)。
 - **按层导出**（T041）：`internal/export` 的 `WritePlaces(w, app, Options)`、`WriteRecommendations(w, app, Options)` 把一层写成 RFC 7946 的 FeatureCollection（`Options` 可限定城市范围 `BBox` 并在文件里记 `City`）；它们不含 HTTP，供接口与备份（T042）共用。按 `uuid` 每次读 500 条、逐条写出，不把整层记录同时放进内存。内容是"圈子层"：`store.InCircleLayer`（= `domain.InCircleLayer`：共享可见性、未隐藏、未删除、地点未删除，即任何成员都看得到的推荐；集成测试对照两者）选出的推荐、每个作者每个地点只取最新一条（同地图计数的第二道防线），以及 `store.CirclePlaces`（至少有一条这样推荐的地点，M2-Q3）。因此文件与请求者无关，维护者也拿不到被隐藏的推荐；作者自己的私密推荐只在个人导出里。署名经 `store.AuthorOf` + `domain.ResolveSignature`（与接口的投影相同），退出成员的主名推荐写"已退出成员"并带 `osfm:author_left: true`；参照地点不在地点层时写 `null`。供 uMap 显示的 `name`、`description` 里把 `<`、`>`、`{`、`}` 换成全角（uMap 把描述渲染成 HTML，`{{链接}}` 会加载外部图片），`osfm:` 属性保持原样。接口 `GET /api/osfm/exports/places`、`/exports/recommendations`（`internal/api/layer_export.go`，所有成员，M2-Q17；可选 `?city=`，未知城市 400 `unknown_city`）先写进内存再整份返回（出错时是 500 而不是被截断的文件），`application/geo+json`、`Content-Disposition: attachment`、`no-store`，两层共用每个成员一份额度（10 次起、每 30 秒补 1）。前端在"我的"页（`web/src/me/LayerExport.tsx`）用 `fetch` 取回后交给浏览器下载。
-- **备份**（`G5`）：维护者在管理页一键生成，内容为 PocketBase 备份（数据库）+ 两层 GeoJSON + `secrets/` 下的密钥；恢复时三者一起放回数据目录。缺少主密钥会导致 TOTP 无法验证，部署文档（[self-hosting.md](self-hosting.md)「Backups」）强调备份要包含它。在应用内的一键备份实现之前，部署文档给出停机打包与 `VACUUM INTO` 两种手动方式。
+- **备份**（`G5`，T042，`internal/backup`）：一个 zip，根目录是 PocketBase 备份格式的 `pb_data`（`data.db`、`auxiliary.db` 各用 `VACUUM INTO` 从单独的连接复制一份，加上 `pb_data` 的其他文件，不含 `backups/` 与临时目录），`osfm/` 下是两个密钥（`osfm/secrets/master.key`、`osfm/secrets/instance_ed25519`）、两层 GeoJSON（`osfm/places.geojson`、`osfm/recommendations.geojson`，即上面的圈内导出）与清单 `osfm/manifest.json`（`osfm:schema` 为 `osfm-backup/1`、生成时间、软件版本、数据库里最新的 OSFM 迁移、其余每个文件的大小与 SHA-256）。两层从数据库副本导出（把副本当作一个单独的 PocketBase 应用打开；副本缺迁移时先在副本上迁移），与 zip 里的数据库完全一致。没有复用 PocketBase 的 `CreateBackup`：它的文件按 umask 创建（通常 0644）、只能打包 `pb_data`，也加不进密钥与清单；PocketBase 自己的恢复仍能把这份 zip 的数据库放回（但会把 `osfm/` 一起复制进 `pb_data`），支持的恢复方式是 `osfm restore`。全程流式写出，复制数据库的连接只用 2 MiB 页缓存：1 GB 的数据库备份时进程峰值约 40 MB、恢复约 32 MB（开发机上测得）；数据目录要有一份数据库副本的空闲空间。
+  - **接口**（`internal/api/backups.go`，都只限维护者）：`GET /api/osfm/backups` 列出 `pb_data/backups` 里的 `osfm_<UTC 时间>.zip` 与迁移前备份 `premigrate_<UTC 时间>.zip`（新的在前）；`POST /api/osfm/backups` 立即生成（同一时间只生成一份，否则 409 `backup_running`；每个维护者 5 次起、每 5 分钟补 1）；`GET /api/osfm/backups/{name}` 流式下载（`application/zip`、`attachment`、`no-store`）；`POST /api/osfm/backups/{name}/delete` 删除。备份里有主密钥（拿到它的人能解开全部 TOTP 密钥，M2-Q16），所以生成、下载、删除都要再次验证（`auth.RequireFresh`），分别写审计 `backups.create`、`backups.download`（在发出第一个字节之前）、`backups.delete`，细节只有文件名（与大小）。文件 0600，先写临时文件再改名。日志与审计里没有密钥内容。管理页 `/admin/backup`（`web/src/admin/BackupAdmin.tsx`）说明内容与保管要求，下载用 `fetch` 取回后交给浏览器。
+  - **命令行**（`cmd/osfm/backup.go`）：`osfm backup [--out 文件|目录|-]` 实例运行与否都可用（同样的 `VACUUM INTO`），默认写进 `pb_data/backups`，`-` 写到标准输出；`osfm restore <文件> [--force]`。这两个命令不经 PocketBase 的 bootstrap（否则会先打开数据库、执行迁移、生成缺少的密钥）。
+  - **"实例已停止"的判断**：数据目录下的 `osfm.lock` 文件上的操作系统建议锁（flock）。所有会 bootstrap 的命令（`serve`、`superuser`、`setup-code`）与 `osfm backup` 持共享锁直到进程结束，`osfm restore` 要独占锁，拿不到就拒绝（"实例正在运行"）；恢复进行时实例也启动不了。进程崩溃时锁随之消失，不会留下过期的锁；不跨机器（两台主机共享网络文件系统上的数据目录时无效）。只为 Linux 与 macOS 实现（发布的平台）。
+  - **恢复**：先完整检查再动数据目录：清单格式、zip 里恰好是清单列出的文件且大小与 SHA-256 一致、条目名不越出目录、密钥有效、数据库通过 `PRAGMA quick_check`、库里每个已执行的迁移本程序都认识（否则是更新版本的备份，拒绝）且最新的 OSFM 迁移与清单一致。文件先解到 `pb_data`、`secrets` 旁边的临时目录，再整个换入（文件 0600，`secrets/` 0700）。`pb_data` 里除 `backups/` 外有内容或 `secrets/` 里有文件时，没有 `--force` 拒绝；有 `--force` 时旧目录改名为 `<目录>.before-restore-<UTC 时间>` 留给部署者删除，旧的 `pb_data/backups` 移进恢复后的 `pb_data`。`tiles/` 不动。旧版本的备份照常恢复，下次启动时与升级一样先做迁移前备份、再自动迁移（G6）。
 - **联邦预留**（`F5`）：首次启动生成 Ed25519 实例密钥（`secrets/instance_ed25519`）；推荐的可见性字段包含 `federated`；删除留墓碑（§3.5）。订阅接口本身不实现。
 - **`/.well-known/osfm.json`**（`internal/federation`）只有三项：
 
@@ -605,6 +610,8 @@ erDiagram
 
 地点卡片（T029，`web/src/place/`）：`/p/:place` 是地图页的子路由（`web/src/routes.tsx` 中地图页为布局路由，`MapPage` 里放 `<Outlet />`），所以打开、切换、关闭卡片时地图不重新加载。卡片在手机上占屏幕下部（最多 60%），宽屏（`md` 起）为左侧一栏；地图缩到其余部分而不是被盖住，地点与 OSM 署名始终可见。卡片经 `GET /api/osfm/places/{uuid}` 取数据（`placeApi.ts`，查询键 `placeCardQueryKey(uuid)`，改动地点或推荐的功能之后使它失效；4xx 不重试），404 时显示"找不到这个地点"（不可见与不存在不区分）。第一次显示某个地点时，卡片把地图的 `?city=` 设为地点所在城市（`A7`），地图随之切换；地图从当前路由读出打开的地点，用同一份查询缓存里的坐标居中（`useCentreOnPlace`，每次打开只居中一次，缩放至少 15；点地图上的地点打开卡片时也居中，直接打开链接时压过 §4.3 的最近视野）。关闭（按钮或 Esc）回到 `/`，地图视野不动；关闭与参照地点的链接都带上地图的城市与筛选条件（T028 的 `useMapSearch()`，不含分享链接的 `?r=`）。内容：店名与别名、类别与菜系、"位置大致"（不显示坐标）、位置描述与文字参照物（纯文本、保留换行）、可点击的参照地点、按态度的人数（0 不显示，没有平均值）、营业状态与最后确认时间（有则显示）；推荐按服务器给的顺序（新的在前）显示署名（主名推荐可展开外部链接，化名推荐没有，已退出成员按语言显示）、态度、时段、季节、推荐的菜、推荐语、来源（链接新窗口打开、`rel="noopener noreferrer"`、点击前不请求）、最近到店、链接到修改记录的"维护者修改于 某日"，作者与维护者看到被隐藏的推荐带"已隐藏"与原因。每条推荐的元素 id 为 `recommendationElementId(uuid)`（`links.ts`）。其他任务的操作是 `web/src/place/actions/` 下按任务分开的占位组件（添加推荐 T030、编辑删除与修改记录 T031、导航与分享 T032、举报 T036），属性为整张卡片（及该条推荐），在各自的任务之前不渲染任何东西。
 
+新建地点与推荐（T030，`web/src/create/`）：地图右下的"+"进入 `/new`。第一步是打点（`PinStep.tsx`，与地图页一样单独成块加载 MapLibre）：准星固定在地图中央，地图从成员已授权（浏览器的定位权限已是"允许"，页面不主动请求）且位于某个城市内的当前位置开始，否则从地图的最近视野（§4.3，缩放至少 16）开始；只提供实例设置里有、并且有底图的城市，准星离开该城市的设置范围时"下一步"不可用（服务器另以 `outside_cities` 拒绝）。上方是 T039 的地名搜索框，选中结果时准星跳到结果处，提交的坐标就是结果的坐标、`sourceCoord.source` 为 `search`；之后用手拖动、捏合或滚轮移动地图（MapLibre 事件带 `originalEvent`）就改回 `crosshair`、提交地图中心；缩放按钮不改变来源。"定位到我"与"下一步"在屏幕下部（`B1`）。第二步是同一路由的另一条历史记录（点位在 `history.state` 里，返回键回到准星，已填的内容保留）：店名（停止输入 400 ms 后或离开输入框时查 `GET /api/osfm/places/nearby`，有结果时提示"是不是这家？"，列出店名、类别与取整到 10 m 的距离；选中就转到 `/p/:place/recommend`，已填的推荐一并带过去）、默认收起的"地点详情"（精度、类别、菜系、位置描述、参照物——附近约 300 m 内的地点或文字）、推荐（四个态度按钮，没有默认值；推荐语）、默认收起的"更多"（时段、推荐的菜、季节、来源、最近到店日期），署名（主名 / 化名，没有化名时化名不可选并链接到"我的"）与可见性（默认圈内）始终显示。收起的部分里有字段出错时自动展开。最短路径（"+" → 下一步 → 店名 → 态度 → 一句话 → 保存）不碰其他字段（`G2`）。保存前在浏览器里按服务器的规则检查（`recommendationForm.ts`、`placeForm.ts`），服务器的 `invalid_request` 按 `data.field` 显示在对应字段（新地点去掉 `recommendation.` 前缀），`outside_cities` 提示回到上一步，`no_pseudonym` 显示在署名上；离线时（`navigator.onLine`）提示需要联网，保存按钮不可用，请求得不到回答时同样提示。保存后使地图与列表（`['places', …]`）、署名候选、重名提示与该地点卡片的查询失效，打开新地点的卡片（带上城市与地图的筛选条件）。`/p/:place/recommend` 用同一个推荐表单（`RecommendationForm`，T031 的编辑页复用，可固定署名、隐藏可见性）；卡片显示成员自己的推荐时（`isMine`），或服务器答 409 `already_recommended` 时，页面不再给表单，改为说明并链接到编辑自己那条（`editRecommendationPath`）。卡片上的"添加我的推荐"（`place/actions/AddRecommendation.tsx`）在成员已有推荐时不显示。任何地方都不显示坐标数字（`H3`）。
+
 ### 4.3 地图组件
 
 - 地点数据按城市与视野加载，转换成 GeoJSON 数据源，使用 MapLibre 内置的聚合（`A2`）。
@@ -627,7 +634,7 @@ erDiagram
 - 署名 "© OpenStreetMap contributors" 用展开的署名控件，始终可见，不被底部导航遮挡（`A1`）。
 - "定位到我"只用浏览器的定位接口：位置只在页面里用于移动地图（不在当前城市时切换到所在城市，不在任何城市时给出提示），不发给服务器、不保存（`A8`）。
 - 缩放与定位按钮是自己的组件，不用 MapLibre 自带的控件：后者的图标是 `data:` 地址的 SVG，在 §4.7 的 CSP 下会被拦截。
-- 新建地点时地图中央显示固定准星，提交的是地图中心坐标，四舍五入到 5 位小数。
+- 新建地点时地图中央显示固定准星（§4.2 的"新建地点与推荐"），提交的是地图中心（或未再移动的搜索结果）的原始坐标，服务器保存时取 5 位小数、原值另存在 `source_coord`。
 
 ### 4.4 数据获取
 
@@ -635,19 +642,35 @@ erDiagram
 - 查询键按城市与视野划分；新建、编辑后使相关查询失效，不做乐观更新（避免与修改记录、可见性规则不一致）。
 - 未登录或会话失效时统一跳到登录页，并记住要返回的地址（`C7` 的分享链接依赖这一点）：
   - 会话状态由 `useSession()` 给出，背后是 TanStack Query 对 `GET /api/osfm/me` 的查询；200 返回当前成员（`uuid`、`displayName`、`role`），401 表示未登录；其他状态与非 JSON 的响应是错误（显示重试），不当作未登录——服务器对 `/api/` 下的一切路径都返回 JSON。任何请求（包括瓦片城市列表）得到 401 时重新检查会话。
-  - 退出登录在"我的"页面：`POST /api/osfm/logout`，成功（或会话本已失效的 401）后清空查询缓存，回到 `/login`（不带 `next`）。
+  - 退出登录在"我的"页面：`POST /api/osfm/logout`，成功（或会话本已失效的 401）后删除 Service Worker 的私有缓存（§4.5）、清空查询缓存，回到 `/login`（不带 `next`）。会话查询变成未登录时同样丢掉上一位成员的查询与私有缓存。
   - 受保护的路由在未登录时跳到 `/login?next=<原路径与查询串>`；登录后（以及已登录时打开登录页）回到 `next`。`next` 只接受本站路径：必须以单个 `/` 开头，不含反斜杠与控制字符，解析后仍在同一来源，且不是登录或注册页本身；否则回到 `/`。
 
 ### 4.5 PWA 与离线
 
-- 应用外壳（HTML、JS、CSS、图标、字形）预缓存，版本更新时提示刷新。目前（T016）Service Worker 只预缓存应用外壳；新版本在应用的所有页面关闭后生效，刷新提示随离线功能加入。
-- Service Worker 由构建生成的 `registerSW.js` 注册（不用内联脚本，§4.7）；对页面导航用缓存的 `index.html` 应答，但 `/api/`、`/tiles/`、`/_/` 与 `/.well-known/` 不在此列，始终走网络。
+- **Service Worker**（T043，`web/src/sw/sw.ts`，由 vite-plugin-pwa 的 injectManifest 构建成 `/sw.js`，构建时注入预缓存清单）。缓存规则写成纯函数放在 `web/src/sw/rules.ts`，Service Worker 与页面共用，并有单元测试。应用自己注册它（`web/src/pwa/UpdatePrompt.tsx`，经 `virtual:pwa-register`，不用内联脚本，§4.7）。首次安装后立即接管已打开的页面（`clients.claim()`），第一次访问之后的请求就经过它。
+
+  | 请求 | 策略 | 缓存 | 退出登录时 |
+  | --- | --- | --- | --- |
+  | 应用外壳（HTML、JS、CSS、图标）、MapLibre 的 Worker（`.mjs`）、字形（`/map/fonts/…/0-255.pbf`）、图标精灵图（`/map/sprites/*`） | 预缓存，缓存优先 | Workbox 的预缓存，随版本整体替换（清单里带内容哈希或修订号） | 保留：对所有人都一样，不含成员数据 |
+  | 页面导航（`/`、`/list`、`/p/…` 等前端路由） | 预缓存的 `index.html` | 同上 | 保留 |
+  | 地图数据 `GET /api/osfm/places?…`、`GET /api/osfm/signatures?…`，城市索引 `GET /tiles/`、`GET /tiles/<城市>.json` | 网络优先：有缓存时带 `If-None-Match` 向服务器确认（304 就用缓存那份）；3 秒内没有回应或网络失败时用缓存，之后到达的回应仍然更新缓存；HTTP 错误（尤其是 401）原样交给页面，不拿缓存顶替 | `osfm-private-data-v1`，最多 60 个回应（每个范围与筛选条件的组合一个）；超出时按 `Date` 删掉最旧的，留 40 个 | 删除 |
+  | 瓦片 `GET /tiles/<城市>/<z>/<x>/<y>.mvt` | 缓存优先；缓存里的瓦片按其 `Date` 超过 30 天才重新请求 | 每个城市一个 `osfm-private-tiles-v1-<城市>`，最多 1000 块（约为一个城市裁剪包的全部或大部分，最多约 25 MB）；超出时按 `Date` 删掉最旧的，留 900 块 | 删除 |
+  | 其余一切：`/api/osfm/` 的其他路径（地点卡片、`/me`、提示、导出、备份、实例设置等，全是 `no-store`）、写请求、`/_/`、`/.well-known/` | 不经过 Service Worker 的缓存（不调用 `respondWith`），浏览器照常请求 | 无 | — |
+
+  只有状态 200、同源、`Cache-Control` 不含 `no-store` 的回应才会写入缓存（`isStorable`），所以即使以后有路径被误加进上面的规则，`no-store` 的回应也不会被缓存。Service Worker 自己发出的请求用 `cache: 'no-store'` 绕过浏览器的 HTTP 缓存：私有回应只在下面会被清除的私有缓存里有一份。
+- **私有缓存的清除**（`web/src/pwa/privateCaches.ts`）：名称以 `osfm-private-` 开头的缓存装的是只有登录成员才能看到的内容（地图数据、城市索引、瓦片——看过哪些瓦片也透露成员去过哪里）。共用设备上下一个人不能看到上一个人的数据，所以：
+  - **退出登录**：`POST /api/osfm/logout` 成功（或 401）后先删除私有缓存，再清空查询缓存、回到登录页。
+  - **会话失效**：任何请求得到 401 都会让应用重新检查会话（§4.4）；会话查询的结果变成"未登录"时（会话过期、被服务器结束、成员被移出、凭据被重置），查询客户端丢掉上一位成员的全部查询，并删除私有缓存（`web/src/lib/queryClient.ts`）。
+  - **换了一个成员**：设备上记着私有缓存属于哪位成员（`localStorage` 的 `osfm.cacheOwner`，只有 uuid，退出时删除）。`RequireSession` 在渲染任何需要登录的页面之前比较：缓存属于别人或不知道属于谁时，先删除私有缓存、记下新成员，然后才让页面取数据。所以网络优先的回退永远不会把上一个人的数据交给下一个人。浏览器不提供 `localStorage` 时，每次打开应用都会先清空私有缓存。
+  - 删除时页面先发消息给 Service Worker（`OSFM_CLEAR_PRIVATE`）：它把一个计数加一后删除私有缓存，删除前已经发出、删除后才回来的回应不再写入；页面再删除一遍剩下的（也覆盖没有 Service Worker 的情况）。新版本的 Service Worker 激活时删除布局版本不同的旧私有缓存。
+  - 第一次访问时 Service Worker 接管之前的请求进的是浏览器的 HTTP 缓存，页面删不掉：其中的地图数据带 `Vary: Cookie` 与 `no-cache`，换了会话就不会被使用；瓦片（`private, max-age=86400`）最多留一天。预缓存不含成员数据，不清除。
+- **新版本提示**：新版本的 Service Worker 安装好后进入等待，页面顶部显示"有新版本可用。刷新"（文字在 `common` 命名空间）；点"刷新"让它 `skipWaiting` 并重新加载页面。不点的话，所有页面关闭后再打开时生效。长时间开着的应用每小时、以及回到前台时检查一次更新（`registration.update()`）。
+- **性能（`N2`）**：端到端测试 `web/e2e/pwa.e2e.ts` 在一个有 1000 个编造地点的独立实例上（同 §4.3 的帧耗时测试），Pixel 7 视口，Service Worker 激活、缓存装好之后，用 Chrome DevTools 的"Fast 4G"档（CDP `Network.emulateNetworkConditions`：下行 9 Mbit/s、上行 1.5 Mbit/s，各乘 0.9，每个请求加 165 ms 延迟；页面与 Service Worker 分别设置，因为 Service Worker 是单独的目标，页面的限速管不到它发出的请求）重新打开应用，记录从导航开始到地图上画出第一个地点标记（聚合圆、圆或图钉）的时间，要求 ≤ 3 秒。T043 在 Apple M4、Playwright 的无头 Chromium 159 上每次运行重新打开三次：单独运行时 1483、1472、1472 ms 与 1607、1607、1572 ms，与全部端到端测试一起运行（机器较忙）时 2137、1908、1982 ms。时间花在依次进行的几个网络请求上：`/api/osfm/me` 约 210 ms 结束，`/api/osfm/instance` 与未读提示约 565 ms，城市索引 `/tiles/` 约 865 ms，地图加载（样式、预缓存的字形与精灵图、缓存的瓦片）之后才请求地点，约 1450–1550 ms 结束（每个请求约 175 ms，即延迟加传输）。同一个文件的其他测试：服务器不回应时（Service Worker 的请求延迟 20 秒）城市索引与地点各等 3 秒后用缓存，7.0–7.7 秒出现标记；退出登录、服务器结束会话、换一个成员之后，缓存里没有任何 `/api/osfm/` 或 `/tiles/` 条目；地点卡片、`/me` 等 `no-store` 的回应从不进入缓存；全程没有 CSP 违规与外部请求。数字由测试每次重新测出（附件 `pwa-reopen-times.json`）；真机在 T021。
+- 第一次访问（还没有 Service Worker）没有测：那时 JS 与 Worker 都要下载，而 OSFM 本身不压缩静态文件（交给反向代理，§5），在 Fast 4G 下未压缩约 2.5 MB 的代码就要两秒以上。
 - 安装清单 `manifest.webmanifest`：名称 OSFM、`lang` 为 `zh-CN`、`display: standalone`、192/512 图标与可裁切（maskable）图标；`index.html` 另有 `theme-color`、`apple-touch-icon` 与 `apple-mobile-web-app-*` 标签，供 iOS 添加到主屏幕。
-- 瓦片请求（`/tiles/…`）使用"缓存优先"，按城市设置条目上限；数据请求使用"网络优先、失败时用缓存"。
-- 目前（T015）地图代码块与图标精灵图（PNG）随应用外壳预缓存；MapLibre 的 Worker（`.mjs`）、字形与瓦片尚未缓存，始终走网络，随离线功能（`A9`）一起处理。
-- 离线时只读（`A9` 为 P1）；新建与编辑需要联网，离线时给出提示。
+- 离线时只读（`A9` 为 P1，尚未做）：现在离线打开应用会停在会话检查（`/api/osfm/me` 是 `no-store`，必须联网），地图数据与瓦片的缓存只在网络慢或中断时起作用。新建与编辑需要联网，离线时给出提示。
 - iOS 需要"添加到主屏幕"才能持久保存数据，首次使用时给出引导。
-- **服务器端的缓存与类型**（T018，`internal/webapp`）：Vite 按内容命名的 `/assets/*` 文件 `Cache-Control: public, max-age=31536000, immutable`；其余文件——`index.html`（以及所有前端路由）、`sw.js`、`registerSW.js`、`manifest.webmanifest`、图标、`/map/` 下的字形与图标精灵图——`no-cache`，配合按内容计算的 `ETag` 每次向服务器确认（未变时 304），新版本前端在下次加载时就能被发现。Content-Type 按扩展名显式设置，不依赖系统的 MIME 表（distroless 镜像里没有）：清单为 `application/manifest+json`，JS 与 Worker 为 `text/javascript`，字形为 `application/x-protobuf`。T018 在无头 Chrome 中验证了更新流程：换一版前端重启后，`registration.update()` 找到新的 Service Worker 并进入等待；关闭所有页面再打开，新版本生效。
+- **服务器端的缓存与类型**（T018，`internal/webapp`）：Vite 按内容命名的 `/assets/*` 文件 `Cache-Control: public, max-age=31536000, immutable`；其余文件——`index.html`（以及所有前端路由）、`sw.js`、`manifest.webmanifest`、图标、`/map/` 下的字形与图标精灵图——`no-cache`，配合按内容计算的 `ETag` 每次向服务器确认（未变时 304），新版本前端在下次加载时就能被发现。Content-Type 按扩展名显式设置，不依赖系统的 MIME 表（distroless 镜像里没有）：清单为 `application/manifest+json`，JS 与 Worker 为 `text/javascript`，字形为 `application/x-protobuf`。T018 在无头 Chrome 中验证了更新流程：换一版前端重启后，`registration.update()` 找到新的 Service Worker 并进入等待；关闭所有页面再打开，新版本生效。
 - **不存在的文件返回 404**：路径命中前端的某个目录（`/assets/`、`/map/` 及其子目录，目录本身也算）或最后一段带点（`favicon.ico`、缺失的字形区段）而文件不存在时返回 404，不再回退成 `index.html`；其余路径（`/`、`/list`、`/me`、`/admin`、`/login`、`/register` 以及未知的前端路径）返回 `index.html`。因此**前端路由的最后一段不能带点，也不能落在这些目录下**（例如 `/map` 是静态目录）。MapLibre 对 404 的字形区段只给一条警告并改用本机字体绘制这些字符（T018 实测：测试瓦片里一个带 `ğ` 的地名请求了 256–511 区段，得到 404 后正常显示）。
 
 ### 4.6 导航跳转与坐标转换
@@ -721,7 +744,7 @@ erDiagram
   - 容器里的 127.0.0.1 是容器自己的回环地址，从宿主机访问不到。用镜像部署时设 `OSFM_ADMIN_LISTEN=0.0.0.0:8091`，并只把端口发布到宿主机的回环地址（`-p 127.0.0.1:8091:8091`），再从宿主机做 SSH 端口转发。监听地址不是回环地址时，启动日志会给出警告。
   - 首次启动、还没有超级用户时，PocketBase 会建一个占位超级用户并打印进入管理后台安装页的链接（还会尝试在本机打开浏览器）。管理后台关闭时 OSFM 不做这件事；开启时链接指向单独的监听地址，只写进日志，不打开浏览器。PocketBase 的启动横幅（会把管理后台显示在主端口上）关闭，改为日志里写明两个地址。
   - 超级用户随时可以用 `osfm superuser upsert EMAIL PASS` 创建或修改，这个命令直接操作数据库，与管理后台是否开启无关。
-- 命令行：`osfm` 可执行文件提供迁移、备份、恢复、重置维护者凭据等子命令。已有：`osfm superuser`、`osfm setup-code`（未设置的实例打印当前设置码；已有维护者时报错退出，T013）。
+- 命令行：`osfm` 可执行文件提供迁移、备份、恢复、重置维护者凭据等子命令。已有：`osfm superuser`、`osfm setup-code`（未设置的实例打印当前设置码；已有维护者时报错退出，T013）、`osfm backup`、`osfm restore`（§3.8，T042）。
 
 ## 6. 测试与 CI
 
