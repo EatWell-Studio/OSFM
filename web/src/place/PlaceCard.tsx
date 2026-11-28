@@ -18,6 +18,7 @@ import type { PlaceCounts, Source } from '@/api/types.gen'
 import { type Attitude, attitudes } from '@/lib/enums'
 import { placePath, revisionsPath } from '@/lib/paths'
 import { AddRecommendation } from './actions/AddRecommendation'
+import { EditPlace } from './actions/EditPlace'
 import { PlaceNavigateShare, RecommendationShare } from './actions/NavigateShare'
 import { RecommendationActions } from './actions/RecommendationActions'
 import { ReportRecommendation } from './actions/ReportRecommendation'
@@ -135,6 +136,8 @@ export function PlaceCard({
           )}
         </dl>
       )}
+
+      <EditPlace place={place} />
 
       <section aria-labelledby={`${headingId}-recs`} className="flex flex-col gap-3">
         <h3 id={`${headingId}-recs`} className="text-base font-medium">
@@ -260,7 +263,7 @@ function HiddenNote({ kind, reason }: { kind: string; reason?: string }) {
 }
 
 /** A recommendation's sources: kind, link (new window, no referrer, never prefetched) and excerpt. */
-function Sources({ sources }: { sources: Source[] }) {
+export function Sources({ sources }: { sources: Source[] }) {
   const { t } = useTranslation(['place', 'common'])
   if (sources.length === 0) {
     return null

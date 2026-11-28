@@ -79,8 +79,8 @@ const isSourceKind = (v: string): v is SourceKind => (sourceKinds as readonly st
 const isVisibility = (v: string): v is Visibility => (visibilities as readonly string[]).includes(v)
 
 /**
- * The form's values for a recommendation as the card shows it, for editing (T031). The card does not say which name a
- * recommendation is signed with (it cannot be changed, M2-Q2): displayAs is "main" here and is not sent when the
+ * The form's values for a recommendation as the card shows it, for editing (T031). The card says which name a
+ * recommendation is signed with only to its author (displayAs); it cannot be changed (M2-Q2) and is not sent when the
  * signature is fixed (toRecommendationInput).
  */
 export function recommendationValuesFrom(view: RecommendationView): RecommendationValues {
@@ -96,7 +96,7 @@ export function recommendationValuesFrom(view: RecommendationView): Recommendati
       excerpt: s.excerpt ?? '',
     })),
     visitedOn: view.visitedOn ?? '',
-    displayAs: 'main',
+    displayAs: view.displayAs === 'pseudonym' ? 'pseudonym' : 'main',
     visibility: view.visibility !== undefined && isVisibility(view.visibility) ? view.visibility : 'circle',
   }
 }

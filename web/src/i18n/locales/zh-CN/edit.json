@@ -1,11 +1,53 @@
 {
+  "backToPlace": "回到地点",
+  "placeNotFound": "找不到这个地点",
+  "loadError": "无法加载这个地点，请检查网络后重试。",
+  "card": {
+    "edit": "编辑",
+    "delete": "删除",
+    "deleteConfirm": "删除后这条推荐的内容和修改记录都会被清除，不能恢复。确定删除吗？",
+    "deleteYes": "确定删除",
+    "deleteNo": "取消",
+    "deleteError": "删除没有成功，请稍后重试。",
+    "history": "修改记录",
+    "editPlace": "编辑地点信息"
+  },
   "place": {
-    "title": "编辑地点"
+    "title": "编辑地点",
+    "positionKept": "位置不变",
+    "positionMoved": "已选好新位置，保存后生效",
+    "move": "移动位置",
+    "aliases": "别名",
+    "aliasesHint": "每行一个，最多 {{max}} 个",
+    "landmarkCycle": "参照物不能是这个地点本身，也不能绕回这个地点。",
+    "save": "保存地点",
+    "delete": {
+      "title": "删除地点（维护者）",
+      "explanation": "地点删除后对所有人不可见，它下面的推荐也随之不可见。删除原因只记在审计记录里。",
+      "action": "删除这个地点",
+      "reason": "删除原因（必填）",
+      "confirm": "确定删除地点",
+      "cancel": "取消",
+      "notFound": "这个地点已经不在了。",
+      "error": "删除没有成功，请稍后重试。"
+    }
   },
   "recommendation": {
-    "title": "编辑推荐"
+    "title": "编辑推荐",
+    "save": "保存修改",
+    "notFound": "找不到这条推荐，它可能已被删除或隐藏。",
+    "notAllowed": "只有作者和维护者可以编辑这条推荐。",
+    "asMaintainer": "你正以维护者身份编辑别人的推荐：作者会收到提示，修改记录会显示“维护者修改”。可见性只有作者能改。"
   },
   "history": {
-    "title": "修改记录"
+    "title": "修改记录",
+    "explanation": "每次编辑前的内容都会保留。修改记录只显示是作者还是维护者改的，不显示是谁。",
+    "versions": "各个版本",
+    "current": "当前版本",
+    "written": "写于 {{date}}",
+    "byAuthor": "作者修改于 {{date}}",
+    "byMaintainer": "维护者修改于 {{date}}",
+    "none": "这条推荐还没有被修改过。",
+    "loadError": "无法加载修改记录，请检查网络后重试。"
   }
 }

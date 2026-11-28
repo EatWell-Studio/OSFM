@@ -216,9 +216,20 @@ export function TextAreaField({
  * A section of optional fields, closed at first so that the shortest path (G2) does not scroll past it. It opens by
  * itself when one of its fields has a problem (invalid).
  */
-export function Disclosure({ title, invalid, children }: { title: string; invalid: boolean; children: ReactNode }) {
+export function Disclosure({
+  title,
+  invalid,
+  defaultOpen = false,
+  children,
+}: {
+  title: string
+  invalid: boolean
+  /** Whether it starts open (editing: the values are there to be seen). */
+  defaultOpen?: boolean
+  children: ReactNode
+}) {
   const id = useId()
-  const [opened, setOpen] = useState(false)
+  const [opened, setOpen] = useState(defaultOpen)
   const open = opened || invalid
   return (
     <div className="flex flex-col gap-4 rounded-lg border">

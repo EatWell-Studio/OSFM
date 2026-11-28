@@ -23,10 +23,13 @@ function before(text: string): RegExp {
 
 /**
  * The card's links other than "add my recommendation" (T030's slot), which a card without the member's own
- * recommendation always has.
+ * recommendation always has, and "edit the place" (T031's), which every card has.
  */
 function otherLinks(root: ParentNode): HTMLAnchorElement[] {
-  return Array.from(root.querySelectorAll('a')).filter((a) => !a.getAttribute('href')?.endsWith('/recommend'))
+  return Array.from(root.querySelectorAll('a')).filter((a) => {
+    const href = a.getAttribute('href') ?? ''
+    return !href.endsWith('/recommend') && !href.endsWith('/edit')
+  })
 }
 
 function rec(overrides: Partial<RecommendationView> = {}): RecommendationView {

@@ -32,13 +32,22 @@ export function PlaceFields({
   problems,
   point,
   onChooseNearby,
+  self,
+  editing = false,
 }: {
   value: PlaceValues
   onChange: (value: PlaceValues) => void
   problems: Problems
   point: Point
-  /** The member picked a place of the duplicate hint: add the recommendation there instead. */
-  onChooseNearby: (place: NearbyPlace) => void
+  /**
+   * The member picked a place of the duplicate hint: add the recommendation there instead. Without it (editing a
+   * place, T031) there is no hint.
+   */
+  onChooseNearby?: (place: NearbyPlace) => void
+  /** The uuid of the place being edited: not offered as its own landmark. */
+  self?: string
+  /** Editing a place (T031): the details start open. */
+  editing?: boolean
 }) {
   const { t } = useTranslation(['create', 'common'])
   const problemText = useProblemText()
@@ -74,12 +83,16 @@ export function PlaceFields({
           autoComplete="off"
           enterKeyHint="next"
         />
-        {settled !== '' && settled.length <= limits.name && (
+        {onChooseNearby && settled !== '' && settled.length <= limits.name && (
           <NearbyHint point={point} name={settled} onChoose={onChooseNearby} />
         )}
       </div>
 
-      <Disclosure title={t('place.details')} invalid={Object.keys(problems).some((k) => detailFields.includes(k))}>
+      <Disclosure
+        title={t('place.details')}
+        invalid={Object.keys(problems).some((k) => detailFields.includes(k))}
+        defaultOpen={editing}
+      >
         <RadioButtons
           legend={t('place.precision')}
           name="precision"
@@ -137,6 +150,7 @@ export function PlaceFields({
           value={value}
           onChange={onChange}
           point={point}
+          self={self}
           problem={problemText(problems.landmark, limits.landmark)}
         />
       </Disclosure>
@@ -200,11 +214,13 @@ function Landmark({
   value,
   onChange,
   point,
+  self,
   problem,
 }: {
   value: PlaceValues
   onChange: (value: PlaceValues) => void
   point: Point
+  self?: string
   problem: string | null
 }) {
   const { t } = useTranslation(['create', 'map'])
@@ -231,9 +247,9 @@ function Landmark({
   const nearby = useMemo(
     () =>
       byDistance(places.data ?? [], point)
-        .filter((p) => p.distance <= landmarkRadius)
+        .filter((p) => p.distance <= landmarkRadius && p.place.uuid !== self)
         .slice(0, 20),
-    [places.data, point],
+    [places.data, point, self],
   )
   const kind = value.landmark.type
   const setKind = (type: PlaceValues['landmark']['type']) => {
