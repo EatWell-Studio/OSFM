@@ -4,3 +4,5 @@ public/map/
 test-results
 playwright-report
 src/api/types.gen.ts
+test-results-webkit
+playwright-report-webkit

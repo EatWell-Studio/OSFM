@@ -8,7 +8,14 @@ import { plainText } from './scripts/lint-plain-text.ts'
 
 export default defineConfig([
   // The API types are generated from Go (tygo.yaml at the repository root); the gate checks they are up to date.
-  globalIgnores(['dist', 'test-results', 'playwright-report', 'src/api/types.gen.ts']),
+  globalIgnores([
+    'dist',
+    'test-results',
+    'test-results-webkit',
+    'playwright-report',
+    'playwright-report-webkit',
+    'src/api/types.gen.ts',
+  ]),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

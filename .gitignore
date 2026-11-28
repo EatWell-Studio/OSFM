@@ -128,3 +128,5 @@ pb_data/
 # Output of the end-to-end tests (web/playwright.config.ts)
 /web/test-results/
 /web/playwright-report/
+/web/test-results-webkit/
+/web/playwright-report-webkit/

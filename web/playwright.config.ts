@@ -42,6 +42,17 @@ function channel(): string | undefined {
   return existsSync(chromium.executablePath()) ? undefined : 'chrome'
 }
 
+/**
+ * OSFM_E2E_WEBKIT=1 runs, instead of everything in Chromium, the first scenarios of scenarios.e2e.ts (S2, S3, S1:
+ * recording places, finding one in another city) in Playwright's WebKit with an iPhone viewport, as Safari on iOS
+ * would (N1). A run of its own, with its own instances and outputs, so that its client addresses (support/browser.ts,
+ * support/shared.ts) do not meet those of a Chromium run.
+ */
+const webkit = !!process.env.OSFM_E2E_WEBKIT
+const output = webkit
+  ? { results: 'test-results-webkit', report: 'playwright-report-webkit' }
+  : { results: 'test-results', report: 'playwright-report' }
+
 export default defineConfig({
   testDir: './e2e',
   testMatch: '*.e2e.ts',
@@ -54,12 +65,21 @@ export default defineConfig({
   // A sign-in with TOTP may wait for the next 30-second step.
   timeout: 90_000,
   expect: { timeout: 15_000 },
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
-  outputDir: 'test-results',
-  projects: [
-    {
-      name: 'chromium-mobile',
-      use: { ...devices['Pixel 7'], channel: channel() },
-    },
-  ],
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never', outputFolder: output.report }]] : [['list']],
+  outputDir: output.results,
+  projects: webkit
+    ? [
+        {
+          name: 'webkit-iphone',
+          testMatch: 'scenarios.e2e.ts',
+          grep: / S[123]: /,
+          use: { ...devices['iPhone 14'] },
+        },
+      ]
+    : [
+        {
+          name: 'chromium-mobile',
+          use: { ...devices['Pixel 7'], channel: channel() },
+        },
+      ],
 })
