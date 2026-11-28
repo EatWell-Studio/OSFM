@@ -205,7 +205,7 @@ PocketBase 作为 Go 库嵌入（`pocketbase.New()`），版本在 `go.mod` 中�
 - 审计 `members.leave`（行为人与对象都是本人，`details` 只有 `recommendations`）。最后一位维护者不能退出（409 `last_maintainer`）。
 - 响应 `{"recommendations", "deletedRecommendations"}`，并像退出登录一样让浏览器删掉会话 cookie。
 
-自己退出的成员与被维护者移出的成员在记录上看起来一样，`auth.LeftByThemselves` 按审计 `members.leave` 区分。按 M2-Q10，自己退出的成员的主名只给维护者看：成员自己的邀请列表里，被他用掉的邀请的 `usedBy` 为 `null`（维护者的全部邀请列表照常）；他邀请的人的个人导出里 `account.invitedBy` 为空字符串。被移出的成员照旧（T034、T035、T040 的约定）。集成测试 `TestLeaveKeep`、`TestLeaveDelete`（`internal/api`）以成员与维护者身份读取卡片、地图、署名、两层导出、个人导出、提示、邀请、修改记录与复核队列，找不到退出成员的 `uuid`、登录名、主名与外部链接；`TestLeaveNoTrace`（`cmd/osfm`）退出后以内部 ID 扫描的全部 GET 探测重复这一检查（维护者的成员列表与邀请树除外）；`TestLeaveCredentials` 用真实注册的密码 + TOTP 与 passkey 成员确认凭据行已删除、密码、恢复码与 passkey 都不能再登录、登录名不能再注册。
+按 M2-Q10，不在圈内的成员（自己退出、被维护者移出或被删除，`auth.CanSignIn` 为假）的主名只给维护者看，两种离开方式在成员看来一样：成员自己的邀请列表里，被这样的成员用掉的邀请的 `usedBy` 为 `null`（维护者的全部邀请列表照常）；他邀请的人的个人导出里 `account.invitedBy` 为空字符串。集成测试 `TestLeaveKeep`、`TestLeaveDelete`（`internal/api`）以成员与维护者身份读取卡片、地图、署名、两层导出、个人导出、提示、邀请、修改记录与复核队列，找不到退出成员的 `uuid`、登录名、主名与外部链接；`TestLeaveNoTrace`（`cmd/osfm`）退出后以内部 ID 扫描的全部 GET 探测重复这一检查（维护者的成员列表与邀请树除外）；`TestLeaveCredentials` 用真实注册的密码 + TOTP 与 passkey 成员确认凭据行已删除、密码、恢复码与 passkey 都不能再登录、登录名不能再注册。
 
 ### 3.3 认证与会话
 
@@ -303,7 +303,7 @@ flowchart LR
 - **有效**：未使用、未撤销、未过期，而且邀请人还能登录（未离开、未被移出或删除）。有效期由维护者创建时选择，1–30 天，默认 7 天。邀请人离开、被移出或删除时，`members` 的记录钩子撤销他所有未使用的邀请并写审计记录（`invites.revoke_all`）；绕过钩子时上面的有效性检查同样拒绝。
 - **链接**：`/register#invite=<邀请码>`。邀请码在 URL 的片段（`#` 之后）里：浏览器不会把片段发给服务器，所以它不会出现在 OSFM、反向代理或任何中间代理的请求日志里，也不会进入 `Referer` 请求头。注册页从片段读出邀请码，随即把它从地址栏和这条历史记录中去掉（只在当前标签页的 `sessionStorage` 里保留，刷新页面仍能继续），再放在 POST 请求的正文里发给服务器。
 - **检查接口**：`POST /api/osfm/invites/check`（公开，`auth.Public`，同样要求 `X-OSFM: 1`），正文 `{"code"}`，返回 `{"valid": true|false}`。从未存在、格式不对、已过期、已使用、已撤销、邀请人已离开的邀请码，得到的状态码、正文和响应头完全相同，否则这个接口就成了打听"这个链接后来怎样了"的工具。它不消耗邀请；注册时服务器再检查一次。它受认证限速约束（见下面的"限速与锁定"）：无效的邀请码算作一次失败的尝试；邀请码的随机性本来就使枚举不可行。
-- **邀请接口**（需要会话，没有会话 401）：`GET /api/osfm/invites` 列出邀请（新的在前）——维护者看到全部，成员只看到自己创建的——每条有 `uuid`、状态（`active`、`used`、`expired`、`revoked`）、创建与过期时间、邀请人与使用者（`uuid` 与主名）、使用与撤销时间，不含哈希；`POST /api/osfm/invites`（正文 `{"days"}`，可省略）返回新邀请和邀请码，`201`；`POST /api/osfm/invites/{uuid}/revoke` 撤销，已撤销的再撤销不变，已使用的返回 409，成员撤销别人的邀请与撤销不存在的邀请一样是 404。创建与撤销各写一条审计记录（`invites.create`、`invites.revoke`，操作人、邀请的 uuid），并按成员计入写额度（`auth.MemberWriteBudget`，`Limits.MemberWrites`，默认 60 次起、每 2 秒补 1 次，超出 429 `rate_limited`）。所有响应 `Cache-Control: no-store`。
+- **邀请接口**（需要会话，没有会话 401）：`GET /api/osfm/invites` 列出邀请（新的在前）——维护者看到全部，成员只看到自己创建的——每条有 `uuid`、状态（`active`、`used`、`expired`、`revoked`）、创建与过期时间、邀请人与使用者（`uuid` 与主名；成员自己的列表里只写仍在圈内的使用者，见 §3.2"退出圈子"末段）、使用与撤销时间，不含哈希；`POST /api/osfm/invites`（正文 `{"days"}`，可省略）返回新邀请和邀请码，`201`；`POST /api/osfm/invites/{uuid}/revoke` 撤销，已撤销的再撤销不变，已使用的返回 409，成员撤销别人的邀请与撤销不存在的邀请一样是 404。创建与撤销各写一条审计记录（`invites.create`、`invites.revoke`，操作人、邀请的 uuid），并按成员计入写额度（`auth.MemberWriteBudget`，`Limits.MemberWrites`，默认 60 次起、每 2 秒补 1 次，超出 429 `rate_limited`）。所有响应 `Cache-Control: no-store`。
 - **成员邀请与冷静期**（`D12`，`M2-Q11`，T034）：规则是纯函数 `domain.CanInvite`：维护者总可以；成员需要邀请权（`members.can_invite`）并且冷静期已过。冷静期在 `joined_at` 加上**当前**设置的天数（`instance_settings.invite_cooldown_days`，默认 30，维护者在管理页修改，对所有人立即生效）与维护者"提前开放"时写入的 `invite_allowed_from` 两者中较早的那个时刻结束。新成员注册时 `can_invite` 为真（`RegisterWithInvite`）；迁移 `1795603400_member_invites` 给之前加入、还没有维护者设置过权限的成员补上（有 `members.invite_permission` 审计记录的保持原样，重复执行不改变任何东西，down 只撤回它补的）。`auth.CreateInvite` 在创建邀请的同一事务里检查：不能邀请时 403 `invite_not_allowed`，`data` 带原因 `reason`（`cooldown`：冷静期未过；`disabled`：邀请权被关闭，即使也在冷静期内）与冷静期结束时间 `cooldownEndsAt`（RFC 3339）；成员同时有效（未使用、未撤销、未过期）的邀请最多 3 个（`domain.MaxActiveInvites`），超出 409 `invite_limit_reached`（`data.limit`）；维护者没有这个上限（建圈时要成批邀请）。写事务依次执行，同时发出的几个请求不会一起占用最后一个名额（测试）。成员用自己的邀请注册的新成员，`invited_by` 是这个成员。
   - `GET /api/osfm/me/invite-status`（每个成员，`internal/api/governance_invites.go`）→ `{"allowed", "reason", "cooldownEndsAt", "activeInvites", "maxActiveInvites"}`；维护者的 `cooldownEndsAt` 与 `maxActiveInvites` 为 `null`。"我的"页据此显示冷静期还剩几天。
   - 维护者（`D6`，`api.MaintainersOnly`、写额度）：`POST /api/osfm/members/{uuid}/invite-permission`（正文 `{"canInvite": true|false}`，缺少时 400）关闭或恢复邀请权，审计 `members.invite_permission`（`canInvite`）；`POST /api/osfm/members/{uuid}/invite-early` 提前开放，把 `invite_allowed_from` 设为现在，审计 `members.invite_early`（原来的结束时间）；对维护者、或冷静期已过的成员不做任何改动。两者都返回 `{"uuid", "canInvite", "allowed", "reason", "cooldownEndsAt"}`，没有改动时不写审计；已离开、被移出或不存在的成员 404。邀请权关闭后成员仍能查看与撤销自己的邀请。
@@ -470,7 +470,7 @@ flowchart LR
 | 成员列表：只有维护者能查看（`GET /api/osfm/members`）；只含 `uuid`、主名、角色、加入时间、邀请人、邀请权与冷静期、离开时间、登录方式的个数与待使用的重置链接，不含登录名与化名 | `internal/auth`（§3.3） |
 | 邀请树：只有维护者能查看（`GET /api/osfm/members/tree`），不含登录名与化名（M2-Q7） | `internal/api`（§3.3） |
 | 移出成员、整枝处理、维护者任免：只有维护者，要求再次验证，写审计；不能移出自己或维护者，不能撤销自己，圈内至少留一位维护者；整枝执行时在事务里重算，与预览不一致 409，维护者只列出不处理（`D6` `D7` `D10`，M2-Q12） | `internal/api`（§3.3） |
-| 退出圈子：每个成员自己，要求再次验证，写审计；最后一位维护者不能退出；退出后凭据、恢复码、重置链接、外部链接、提示与未处理的举报删除，推荐按选择删除或保留（M2-Q10）；自己退出的成员的主名只给维护者看 | `internal/api/leave.go`（§3.2） |
+| 退出圈子：每个成员自己，要求再次验证，写审计；最后一位维护者不能退出；退出后凭据、恢复码、重置链接、外部链接、提示与未处理的举报删除，推荐按选择删除或保留（M2-Q10）；退出或被移出的成员的主名只给维护者看 | `internal/api/leave.go`（§3.2） |
 | 资料：成员只能读取和修改自己的主名、化名与外部链接；主名与化名在全体成员中唯一、不等于自己的登录名，冲突时不透露是谁的名字、是哪一种；化名的修改写审计（M2-Q6，§3.2"成员资料与化名"） | `internal/api` |
 | 维护者操作写审计记录 | `store.WriteAudit`，与操作在同一事务（`auth` 与 `api` 共用） |
 

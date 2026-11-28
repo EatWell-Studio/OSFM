@@ -12,9 +12,9 @@ import (
 // transaction and sets members.left_at, after which the members hook of [Bind] ends the member's sessions and revokes
 // their unused invites.
 //
-// A member who left by themselves is named to maintainers only (M2-Q10: their main name stays for the member list and
-// the invite tree): [LeftByThemselves] tells them apart from members a maintainer removed (D7), whose records look the
-// same otherwise.
+// A member who is no longer in the circle, whether they left by themselves or a maintainer removed them (D7), is named
+// to maintainers only (M2-Q10: their main name stays for the member list, the invite tree and the list of all
+// invites); [CanSignIn] tells who is still in the circle.
 
 // AuditLeave: a member left the circle (actor and target: the member; details: recommendations, what they chose for
 // their recommendations — "delete" or "keep").
@@ -35,33 +35,4 @@ func DeleteSignInData(tx core.App, member *core.Record) error {
 	}
 	member.Set("passkey_user_handle", "")
 	return nil
-}
-
-// LeftByThemselves returns which of members left the circle by themselves (an [AuditLeave] entry names them), by
-// internal record ID. Members still in the circle, removed by a maintainer or never named are not in it.
-func LeftByThemselves(app core.App, members []*core.Record) (map[string]bool, error) {
-	byUUID := map[string]string{}
-	for _, m := range members {
-		if m != nil && !m.GetDateTime("left_at").IsZero() {
-			byUUID[m.GetString(store.FieldUUID)] = m.Id
-		}
-	}
-	out := map[string]bool{}
-	if len(byUUID) == 0 {
-		return out, nil
-	}
-	uuids := make([]any, 0, len(byUUID))
-	for u := range byUUID {
-		uuids = append(uuids, u)
-	}
-	var targets []string
-	if err := app.DB().Select("target_uuid").Distinct(true).From(store.AuditLog).
-		Where(dbx.HashExp{"action": AuditLeave, "target_type": store.Members}).
-		AndWhere(dbx.In("target_uuid", uuids...)).Column(&targets); err != nil {
-		return nil, err
-	}
-	for _, u := range targets {
-		out[byUUID[u]] = true
-	}
-	return out, nil
 }
