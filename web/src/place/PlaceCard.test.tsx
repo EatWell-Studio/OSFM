@@ -1,9 +1,11 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { zhCN } from '@/i18n/resources'
 import { instanceQueryKey } from '@/instance/instance'
+import { createQueryClient } from '@/lib/queryClient'
+import { sessionQueryKey } from '@/session/session'
 import { recommendationElementId } from './links'
 import { PlaceCard } from './PlaceCard'
 import type { PlaceCard as Card, RecommendationView } from './placeApi'
@@ -64,8 +66,10 @@ function card(overrides: Partial<Card> = {}): Card {
 
 function renderCard(c: Card, path = `/p/${place}`) {
   const router = createMemoryRouter([{ path: '*', element: <PlaceCard place={c} /> }], { initialEntries: [path] })
+  // The action slots read the session (T036's report and hide): signed out here, so that they render nothing.
   // The instance (for the city's name in shared texts) is in the cache already, as it is once the map has loaded.
-  const queryClient = new QueryClient()
+  const queryClient = createQueryClient()
+  queryClient.setQueryData(sessionQueryKey, null)
   queryClient.setQueryData(instanceQueryKey, { name: 'Test Circle', cities: [] })
   const view = render(
     <QueryClientProvider client={queryClient}>
