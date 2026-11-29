@@ -1,8 +1,8 @@
 # Self-hosting OSFM
 
-How to run an OSFM instance for your circle: on a small server, behind Caddy or nginx for HTTPS, with backups and upgrades. The design behind it is in [architecture.md](architecture.md) (§5 covers deployment and operations).
+How to run an OSFM instance for your circle: on a small server, behind Caddy or nginx for HTTPS, with backups and upgrades. The design behind it is in [architecture.md](architecture.md) (§5 covers deployment and operations); the formats of the exports and of the instance metadata are in [data-format.md](data-format.md).
 
-> **Draft.** This guide is written from the code and its tests. Nothing in it has yet been tried end to end on a real server, and no release has been published yet. Steps that have not yet been verified on a real deployment are marked _(not yet verified)_. The first real deployment will check them and this guide will be updated.
+> **Draft.** This guide is written from the code and its tests. Nothing in it has yet been tried end to end on a real server, and only pre-releases (release candidates) have been published so far. Steps that have not yet been verified on a real deployment are marked _(not yet verified)_. The first real deployment will check them and this guide will be updated.
 
 Contents: [Requirements](#requirements) · [Run OSFM](#run-osfm) · [Caddy and HTTPS](#caddy-and-https) · [nginx](#nginx-and-control-panels) · [Cloudflare](#cloudflare) · [First start](#first-start) · [Home connection with blocked ports](#home-connection-with-ports-80-and-443-blocked) · [Where not to host](#where-not-to-host-mainland-china) · [Admin UI](#admin-ui) · [Backups](#backups) · [Upgrades](#upgrades) · [Logs](#logs) · [Troubleshooting](#troubleshooting)
 
@@ -37,7 +37,7 @@ The data directory holds `pb_data/` (the database), `tiles/` (one basemap file p
 
 ### With Docker Compose
 
-Each release publishes a multi-arch image to `ghcr.io/eatwell-studio/osfm`, tagged with the version (`1.2.3`), `1.2`, `1` (from 1.0.0 on) and `latest`; pre-releases only get their own version tag. **No release has been published yet**: until then, build the image yourself from a checkout of the repository with `docker buildx build -f deploy/Dockerfile -t osfm:local --load .` and use `osfm:local` as the image.
+Each release publishes a multi-arch image to `ghcr.io/eatwell-studio/osfm`, tagged with the version (`1.2.3`), `1.2`, `1` (from 1.0.0 on) and `latest`; pre-releases only get their own version tag. **Only pre-releases have been published so far**, so there is no `latest`, `1.2` or `1` tag yet: use a release candidate's version tag (such as `0.1.0-rc.2`; the newest is on the [releases page](https://github.com/EatWell-Studio/OSFM/releases)), or build the image yourself from a checkout of the repository with `docker buildx build -f deploy/Dockerfile -t osfm:local --load .` and use `osfm:local` as the image.
 
 Copy [`deploy/compose.example.yml`](../deploy/compose.example.yml) to `compose.yml` in a directory of its own on the server, set the image tag and `OSFM_PUBLIC_URL`, then:
 
@@ -57,7 +57,7 @@ The image's own documentation is in the README's [Container image](../README.md#
 
 ### With the binary and systemd
 
-Each release also attaches `osfm-linux-amd64`, `osfm-linux-arm64` (and macOS builds) with a `SHA256SUMS` file to the [GitHub release](https://github.com/EatWell-Studio/OSFM/releases). Until the first release, build the binary as described in the README's [Development](../README.md#development) section. The example unit is [`deploy/osfm.service.example`](../deploy/osfm.service.example) _(not yet verified on a server)_:
+Each release also attaches `osfm-linux-amd64`, `osfm-linux-arm64` (and macOS builds) with a `SHA256SUMS` file to the [GitHub release](https://github.com/EatWell-Studio/OSFM/releases). Release candidates are marked as pre-releases there. To run unreleased code, build the binary as described in the README's [Development](../README.md#development) section. The example unit is [`deploy/osfm.service.example`](../deploy/osfm.service.example) _(not yet verified on a server)_:
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
@@ -372,6 +372,8 @@ To restore a manual backup: stop OSFM, replace `pb_data/` and `secrets/` in the 
 4. **Check the log** (see [Logs](#logs)): the configuration, any migration backup, and `serving; the admin UI is off`.
 
 Going back to an older version is not automatic: an older version does not undo the newer one's migrations. Restore the pre-migration backup (or your own) and run the older version on it.
+
+You can upgrade from any earlier release straight to the newest one, without installing the versions in between. CI tests this for every change from the first release candidate: it sets up an instance with `v0.1.0-rc.1`, starts the new build on its data directory and checks that the pre-migration backup is made, the migrations run, and members, sessions, settings and invites are kept.
 
 ## Logs
 
