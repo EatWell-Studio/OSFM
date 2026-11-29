@@ -304,6 +304,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # The deployment scripts (the runner image has shellcheck).
+      - name: Shellcheck deploy/*.sh
+        run: |
+          shellcheck --version
+          shellcheck deploy/*.sh
+
       # Compiling never needs emulation (deploy/Dockerfile cross-compiles); QEMU is for running the arm64 image below.
       - uses: docker/setup-qemu-action@v4
         with:
@@ -409,3 +415,80 @@ jobs:
           }
           check amd64 8090
           check arm64 8091
+
+      # deploy/install.sh (docs/self-hosting.md, "Install with the script") on the runner, as root, with made-up values:
+      # invalid input is refused and a dry run changes nothing; install pulls the script's default version (the newest
+      # release candidate) from GHCR and starts it; status; running install again changes nothing; then upgrade to the
+      # amd64 image built above, tagged locally with a made-up version, and once more to the same version.
+      - name: Install script (install, status, re-run, upgrade)
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/osfm-install"
+          url=https://food.example.org
+          out="$RUNNER_TEMP/install-script"
+          mkdir -p "$out"
+          default="$(sed -n 's/^default_version="\(.*\)"$/\1/p' deploy/install.sh)"
+          image=ghcr.io/eatwell-studio/osfm
+          fail() { echo "install script: $*" >&2; sudo docker compose -f "$dir/compose.yml" logs --tail 50 osfm >&2 || true; exit 1; }
+
+          for args in "install --url http://food.example.org" "install --url https://192.0.2.10" \
+            "install --url $url --version latest" "install --url $url --basemap Bad=1,2,3,4" "upgrade latest" "upgrade 1.2"; do
+            set +e
+            # shellcheck disable=SC2086 # the words of $args are separate arguments
+            sudo deploy/install.sh $args --dir "$dir" --yes
+            status=$?
+            set -e
+            test "$status" = 2 || fail "'$args' exited with $status, not 2"
+          done
+          sudo deploy/install.sh install --dry-run --url "$url" --dir "$dir" | tee "$out/dry-run.txt" >/dev/null
+          test ! -e "$dir" || fail "the dry run created $dir"
+          grep -Fq "image: $image:$default" "$out/dry-run.txt" || fail "the dry run does not show the image"
+
+          # Install
+          sudo deploy/install.sh install --url "$url" --dir "$dir" --yes | tee "$out/install.txt"
+          curl -fsS http://127.0.0.1:8090/api/health
+          echo
+          curl -fsS http://127.0.0.1:8090/.well-known/osfm.json | grep -Fq "\"softwareVersion\":\"$default\"" || fail "not $default"
+          grep -qx "    image: $image:$default" "$dir/compose.yml" || fail "compose.yml does not pin $default"
+          grep -qx "OSFM_PUBLIC_URL=$url" "$dir/osfm.env" || fail "osfm.env lacks the URL"
+          grep -qx 'OSFM_TRUSTED_PROXY_HEADERS=X-Forwarded-For' "$dir/osfm.env" || fail "osfm.env lacks the proxy header"
+          test "$(docker port osfm 8090/tcp)" = 127.0.0.1:8090 || fail "the port is not on 127.0.0.1 only: $(docker port osfm)"
+          test "$(sudo stat -c %u:%a "$dir/data")" = 65532:750 || fail "data/ is $(sudo stat -c %u:%a "$dir/data")"
+          sudo test -s "$dir/data/secrets/master.key" || fail "no master key in data/secrets"
+          code="$(docker exec osfm osfm setup-code 2>/dev/null)"
+          grep -Fq "    $code" "$out/install.txt" || fail "the setup code $code is not in the output"
+          grep -Fq 'proxy_pass http://127.0.0.1:8090;' "$out/install.txt" || fail "no nginx lines in the output"
+          # shellcheck disable=SC2016 # nginx's variable, literally
+          grep -Fq 'proxy_set_header X-Forwarded-For $remote_addr;' "$dir/nginx-snippet.conf" || fail "nginx-snippet.conf"
+          sudo deploy/install.sh status --dir "$dir" | tee "$out/status.txt"
+          grep -Eq '^  container +running' "$out/status.txt" || fail "status: not running"
+          grep -Eq "^  version +$default\$" "$out/status.txt" || fail "status: not $default"
+
+          # Again: nothing changes, the container is not recreated, the data is untouched.
+          before="$(sudo sha256sum "$dir/compose.yml" "$dir/osfm.env" "$dir/data/secrets/master.key")"
+          started="$(docker inspect -f '{{.State.StartedAt}}' osfm)"
+          sudo deploy/install.sh install --dir "$dir" --yes | tee "$out/again.txt"
+          grep -q 'compose.yml is up to date' "$out/again.txt" || fail "compose.yml not up to date"
+          # Other options without --force keep the files.
+          sudo deploy/install.sh install --dir "$dir" --url https://other.example.org --port 8095 --yes 2>&1 | tee "$out/other.txt"
+          grep -q 'differs from what these options would write; keeping it' "$out/other.txt" || fail "no warning"
+          test "$(sudo sha256sum "$dir/compose.yml" "$dir/osfm.env" "$dir/data/secrets/master.key")" = "$before" || fail "files changed"
+          test "$(docker inspect -f '{{.State.StartedAt}}' osfm)" = "$started" || fail "the container was recreated"
+
+          # Status fails while the instance is stopped.
+          sudo docker compose -f "$dir/compose.yml" stop
+          if sudo deploy/install.sh status --dir "$dir"; then fail "status succeeded with the instance stopped"; fi
+          sudo docker compose -f "$dir/compose.yml" start
+
+          # Upgrade to this build, from the local image (--no-pull): a backup first, then the new version.
+          docker tag osfm:ci-amd64 "$image:9.9.9-rc.1"
+          sudo deploy/install.sh upgrade 9.9.9-rc.1 --no-pull --dir "$dir" --yes | tee "$out/upgrade.txt"
+          grep -qx "    image: $image:9.9.9-rc.1" "$dir/compose.yml" || fail "compose.yml does not pin 9.9.9-rc.1"
+          curl -fsS http://127.0.0.1:8090/.well-known/osfm.json | grep -Fq '"softwareVersion":"0.0.0-ci"' || fail "not this build"
+          sudo ls "$dir/data/pb_data/backups" | grep -Eq '^osfm_[0-9TZ]+\.zip$' || fail "no backup before the upgrade"
+          test "$(sudo sha256sum "$dir/data/secrets/master.key")" = "$(printf '%s\n' "$before" | tail -n 1)" || fail "master key changed"
+          # The same version again: another backup, the container recreated, healthy.
+          sudo deploy/install.sh upgrade 9.9.9-rc.1 --no-pull --dir "$dir" --yes
+          test "$(sudo ls "$dir/data/pb_data/backups" | grep -c '^osfm_')" -ge 2 || fail "no second backup"
+          sudo deploy/install.sh status --dir "$dir"
+          sudo docker compose -f "$dir/compose.yml" down

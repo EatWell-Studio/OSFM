@@ -1,10 +1,11 @@
 # Publishes a release when a version tag (v1.2.3, v1.2.3-rc.1, …) is pushed:
 #   - the multi-arch container image ghcr.io/eatwell-studio/osfm (linux/amd64, linux/arm64), tagged with the version and,
 #     for a release that is not a pre-release, also <major>.<minor>, <major> (from 1.0.0 on) and latest;
-#   - the osfm binaries for Linux and macOS (amd64, arm64) with the web app embedded, and their SHA256SUMS, attached to a
+#   - the osfm binaries for Linux and macOS (amd64, arm64) with the web app embedded, the install script
+#     (deploy/install.sh, with this version as its default) and deploy/tiles.sh, and their SHA256SUMS, attached to a
 #     GitHub Release for the tag.
-# The image and every binary get a signed SLSA build provenance attestation (actions/attest), verifiable with
-# `gh attestation verify`.
+# The image and every file in SHA256SUMS get a signed SLSA build provenance attestation (actions/attest), verifiable
+# with `gh attestation verify`.
 #
 # The image build is the one the "Docker (amd64, arm64)" job in ci.yml runs on every pull request, plus the push; the
 # binaries are built as in its "Binary (embedded web app)" job, cross-compiled.
@@ -145,7 +146,20 @@ jobs:
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
               go build -trimpath -ldflags "$ldflags" -o "dist/osfm-$os-$arch" ./cmd/osfm
           done
-          (cd dist && sha256sum osfm-* >SHA256SUMS)
+
+      # The install script installs this release by default (its default_version line); tiles.sh goes next to it, for
+      # the basemaps (docs/self-hosting.md, "Install with the script"). SHA256SUMS and the attestation cover both.
+      - name: Add the install script and the checksums
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          want="${VERSION#v}"
+          sed "s/^default_version=\".*\"\$/default_version=\"$want\"/" deploy/install.sh >dist/install.sh
+          grep -qx "default_version=\"$want\"" dist/install.sh
+          bash dist/install.sh --help | grep -Fq "(default $want,"
+          cp deploy/tiles.sh dist/tiles.sh
+          chmod 0755 dist/install.sh dist/tiles.sh
+          (cd dist && sha256sum osfm-* install.sh tiles.sh >SHA256SUMS)
           cat dist/SHA256SUMS
 
       # The binary for the runner's own platform must serve the built web app, as in CI.
