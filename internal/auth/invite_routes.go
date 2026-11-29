@@ -219,9 +219,9 @@ func handleCheckInvite(e *core.RequestEvent) error {
 }
 
 // inviteInfos projects invites for viewer's list, with the inviter and the new member by uuid and main name. Members
-// are looked up soft-deleted ones included: the list keeps showing who invited and who joined. A member who left the
-// circle by themselves is named to maintainers only (M2-Q10, [LeftByThemselves]): to a member who invited them, the
-// invite shows as used by nobody named.
+// are looked up soft-deleted ones included: the maintainers' list keeps showing who invited and who joined. A member
+// who is no longer in the circle (left, removed or deleted) is named to maintainers only (M2-Q10): to a member who
+// invited them, the invite shows as used by nobody named, whichever way they went.
 func inviteInfos(app core.App, invites []*core.Record, viewer *core.Record) ([]InviteInfo, error) {
 	ids := map[string]bool{}
 	for _, inv := range invites {
@@ -241,14 +241,9 @@ func inviteInfos(app core.App, invites []*core.Record, viewer *core.Record) ([]I
 		if err != nil {
 			return nil, err
 		}
-		left := map[string]bool{}
-		if !IsMaintainer(viewer) {
-			if left, err = LeftByThemselves(app, members); err != nil {
-				return nil, err
-			}
-		}
+		maintainer := IsMaintainer(viewer)
 		for _, m := range members {
-			if !left[m.Id] {
+			if maintainer || CanSignIn(m) {
 				refs[m.Id] = &MemberRef{UUID: m.GetString(store.FieldUUID), DisplayName: m.GetString("display_name")}
 			}
 		}
