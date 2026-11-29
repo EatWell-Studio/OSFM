@@ -6,9 +6,10 @@ Public documentation of OSFM. Documents are written in Chinese for now, except t
 | --- | --- |
 | [self-hosting.md](self-hosting.md) | Running an instance (draft): requirements, Docker Compose or systemd, Caddy and HTTPS, nginx and control panels, Cloudflare, first start and basemaps, home connections with blocked ports, admin UI, backups, upgrades, logs, troubleshooting |
 | [architecture.md](architecture.md) | Architecture: process and repository layout, backend (PocketBase usage, API, two-factor authentication, authorisation, tiles, search proxy, export), frontend stack, deployment, testing, decision records |
+| [data-format.md](data-format.md) | Data formats: the per-layer GeoJSON exports (places, recommendations), the personal data export, the backup file, versioning and licences |
 | [research/](research/README.md) | Initial product research (2026-11): product form, technology stack, open-source landscape, map data and compliance |
 
-Data model details and the import/export format will be added here as the code is written.
+The data model is described in the architecture (§3.5), the export and backup formats in the data format document.
 
 ## What is not here
 

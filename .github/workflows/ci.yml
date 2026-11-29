@@ -197,6 +197,27 @@ jobs:
           done
           echo "The binary serves the embedded web app."
 
+      # G6: an instance set up with the linux/amd64 binary of the first release (v0.1.0-rc.1) starts with this build on
+      # the same data directory (internal/upgradetest). The release's SHA256SUMS must have the digest it was published
+      # with (pinned here: release files can be replaced), and the binary must match its line in that file.
+      - name: Upgrade from v0.1.0-rc.1
+        env:
+          FROM_TAG: v0.1.0-rc.1
+          FROM_SUMS_SHA256: 109dedff48acb30f82a28261b62810c2c98715d073d68a2cc7e0779ee9e6046d
+        run: |
+          from="$RUNNER_TEMP/osfm-$FROM_TAG"
+          mkdir -p "$from"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$FROM_TAG"
+          curl -fsSL --retry 3 -o "$from/SHA256SUMS" "$base/SHA256SUMS"
+          curl -fsSL --retry 3 -o "$from/osfm-linux-amd64" "$base/osfm-linux-amd64"
+          echo "$FROM_SUMS_SHA256  $from/SHA256SUMS" | sha256sum -c -
+          (cd "$from" && grep -E '^[0-9a-f]{64}  osfm-linux-amd64$' SHA256SUMS | sha256sum -c -)
+          chmod +x "$from/osfm-linux-amd64"
+          OSFM_UPGRADE_FROM="$from/osfm-linux-amd64" OSFM_UPGRADE_TO="$PWD/osfm" \
+            go test -count=1 -v -run '^TestUpgradeFromRelease$' ./internal/upgradetest | tee "$from/test.txt"
+          # The test skips itself without the binaries: here it must have run and passed.
+          grep -q '^--- PASS: TestUpgradeFromRelease ' "$from/test.txt"
+
   e2e:
     name: E2E (Chromium)
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 # OSFM 数据格式
 
-OSFM 实例导出的文件格式：字段、版本与许可。架构上的位置见 [architecture.md](architecture.md) §3.8。
+OSFM 实例导出的文件格式：字段、版本与许可。架构上的位置见 [architecture.md](architecture.md) §3.8；备份文件的格式见文末，生成与恢复见部署文档 [self-hosting.md](self-hosting.md#backups)。
 
 `/.well-known/osfm.json` 的 `dataFormatVersion`（目前为 1）是整套数据格式的版本；每种文件另在文件里写自己的格式名与版本号（如 `osfm-places/1`）。同一版本内只会增加字段，不会删除或改变已有字段的含义；不兼容的修改换新的版本号。读取方应忽略不认识的字段。
 
@@ -220,3 +220,7 @@ OSFM 实例导出的文件格式：字段、版本与许可。架构上的位置
 | `….revisions[]` | 修改记录，新的在前：`uuid`、`createdAt`、`editorRole`（`author` 或 `maintainer`）、`content`（修改前的内容：`attitude`、`text`、`dishes`、`timeSlots`、`season`、`sources`、`visitedOn`） |
 | `reports[]` | 自己提交的举报，新的在前：`recommendation`（被举报推荐的 `uuid`）、`reason`（`advertising`、`abuse`、`political_illegal`、`unverified_claim`、`false_or_duplicate`、`other`）、`note`（自己写的说明）、`createdAt` |
 | `notices[]` | 站内提示，新的在前：`uuid`、`kind`（如 `maintainer_edited`、`hidden_by_maintainer`、`hidden_by_reports`、`restored`、`violation_deleted`）、`ref`（相关推荐的 `uuid`）、`createdAt`、`readAt` |
+
+## 备份（`osfm-backup/1`）
+
+维护者在管理页或用 `osfm backup` 生成的备份是一个 zip 文件：PocketBase 的数据库快照、两把实例密钥、上面两层 GeoJSON 导出（`osfm/places.geojson`、`osfm/recommendations.geojson`，格式同上）与清单 `osfm/manifest.json`（格式名 `osfm-backup/1`、时间、OSFM 版本、最新的数据库迁移、其余每个文件的大小与 SHA-256）。条目、生成、下载与恢复（`osfm restore`）见部署文档 [self-hosting.md](self-hosting.md#backups-with-osfm)，设计见 [architecture.md](architecture.md) §3.8。备份含实例主密钥与全部原始数据（包括私密推荐与化名对应关系），不是可以分享的导出。

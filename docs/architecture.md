@@ -1,6 +1,6 @@
 # OSFM 架构
 
-> 版本：v0.1（2026-11-25），对应第一个里程碑（框架）开始之前的设计。需求编号（如 `D4`、`H2`）指产品需求文档中的条目；技术调研见 [research/tech-stack.md](research/tech-stack.md)。标「M1 验证」的内容需要在框架阶段用原型确认，确认后更新本文。
+> 版本：v0.1（2026-11-25），对应第一个里程碑（框架）开始之前的设计。需求编号（如 `D4`、`H2`）指产品需求文档中的条目；技术调研见 [research/tech-stack.md](research/tech-stack.md)。标「M1 验证」的内容需要在框架阶段用原型确认，确认后更新本文。各节随 M1（T001–T019）与 M2（T023–T046）的实现逐步更新；部署与设备实测（T020、T021）之后统一回写为 v0.2（T022），§8 是其中尚未完成的验证项。
 
 ## 0. 概览
 
@@ -78,7 +78,7 @@ flowchart LR
     internal --- p_backup["backup/<br/>备份 zip 的写出、检查与恢复"]
     internal --- p_fed["federation/<br/>/.well-known/osfm.json（联邦只预留）"]
     internal --- p_version["version/<br/>软件版本（发布时由标签写入）"]
-    internal --- p_test["testapp/、pbtest/、idscan/<br/>只供测试：整实例启动与四种身份、迁移模板、内部 ID 扫描"]
+    internal --- p_test["testapp/、pbtest/、idscan/、upgradetest/<br/>只供测试：整实例启动与四种身份、迁移模板、内部 ID 扫描、从已发布版本升级"]
 ```
 
 依赖方向（箭头表示"调用 / 依赖"）：
@@ -787,11 +787,11 @@ erDiagram
 
 ### 5.3 运行
 
-- 反向代理与 HTTPS 由 Caddy 负责，已有 nginx（或宝塔等面板）的服务器用 nginx（示例 `deploy/Caddyfile.example`、`deploy/nginx.conf.example`、`deploy/compose.example.yml`、`deploy/osfm.service.example`；操作步骤见部署文档 [self-hosting.md](self-hosting.md)，初稿，尚未在真实服务器上验证）；推荐部署在境外 VPS。安全响应头由 OSFM 自己发送（§4.7），代理不需要再加；代理不要改写或删除 `Content-Security-Policy`、`Set-Cookie` 等响应头，也不要另加 CORS 头。HSTS 在设置了 https 的 `OSFM_PUBLIC_URL` 时由 OSFM 发送（只覆盖本主机）；要 `includeSubDomains` 或 `preload` 时在代理上设置。国内家宽封 80/443 时使用 DNS 验证申请证书 + 高位端口（`G7`）。域名在 Cloudflare 时实例的记录用“仅 DNS”：代理模式下 Cloudflare 解开 TLS、看到全部流量（与默认不向第三方发送数据相悖），其注入脚本的功能也会被 CSP 拦下；必须代理时的设置见部署文档。
+- 反向代理与 HTTPS 由 Caddy 负责，已有 nginx（或宝塔等面板）的服务器用 nginx（示例 `deploy/Caddyfile.example`、`deploy/nginx.conf.example`、`deploy/compose.example.yml`、`deploy/osfm.service.example`；操作步骤见部署文档 [self-hosting.md](self-hosting.md)，初稿，尚未在真实服务器上验证，待 T020 部署时验证）；推荐部署在境外 VPS。安全响应头由 OSFM 自己发送（§4.7），代理不需要再加；代理不要改写或删除 `Content-Security-Policy`、`Set-Cookie` 等响应头，也不要另加 CORS 头。HSTS 在设置了 https 的 `OSFM_PUBLIC_URL` 时由 OSFM 发送（只覆盖本主机）；要 `includeSubDomains` 或 `preload` 时在代理上设置。国内家宽封 80/443 时使用 DNS 验证申请证书 + 高位端口（`G7`）。域名在 Cloudflare 时实例的记录用“仅 DNS”：代理模式下 Cloudflare 解开 TLS、看到全部流量（与默认不向第三方发送数据相悖），其注入脚本的功能也会被 CSP 拦下；必须代理时的设置见部署文档。
 - **首次启动**（`G3`）：用空的数据目录启动后，程序生成密钥，并在日志里打印设置码（`setup_code=XXXX-XXXX-XXXX-XXXX`；也可以运行 `osfm setup-code`）。在浏览器中打开实例，页面自动进入设置向导：输入设置码、填写实例名称、创建第一个维护者、填写城市，完成后已登录并进入地图。不需要编辑任何配置文件。部署者仍需自己做的只有把每个城市的底图文件放进 `tiles/`（`deploy/tiles.sh`，向导会给出每个城市的命令）；可以在设置之前或之后放，放好后刷新地图即可。每次在未设置状态下重启都会换一个设置码。
 - **客户端地址**：反向代理必须设置 `X-Forwarded-For`（Caddy 的 `reverse_proxy` 默认追加），OSFM 设 `OSFM_TRUSTED_PROXY_HEADERS=X-Forwarded-For`；否则所有人共用代理的地址，认证限速与锁定变成整个实例共享（§3.3）。设置之后 OSFM 的监听端口只能让代理访问（监听 `127.0.0.1`，或容器端口只发布到宿主机回环地址）：能直接连上的人可以在这个请求头里写任意地址，绕过按客户端的限速（按账号的限速不受影响）。
-- 升级：替换镜像后启动，迁移自动执行（`G6`）；迁移前自动生成一份备份。
-- 资源目标：空闲常驻内存 ≤ 300 MB（`G2`），M1 在 2 核 ARM 设备上测量。
+- 升级：替换镜像后启动，迁移自动执行（`G6`）；迁移前自动生成一份备份（§3.5"迁移与升级前备份"）。从任何更早的发布直接升级到最新版，不需要经过中间版本；CI 从第一个候选版 `v0.1.0-rc.1` 起测试这一点（§6"升级测试"）。
+- 资源目标：空闲常驻内存 ≤ 300 MB（`G2`），在 2 核 ARM 设备上测量（待做：T021）。
 
 ### 5.4 运维入口
 
@@ -801,7 +801,7 @@ erDiagram
   - 容器里的 127.0.0.1 是容器自己的回环地址，从宿主机访问不到。用镜像部署时设 `OSFM_ADMIN_LISTEN=0.0.0.0:8091`，并只把端口发布到宿主机的回环地址（`-p 127.0.0.1:8091:8091`），再从宿主机做 SSH 端口转发。监听地址不是回环地址时，启动日志会给出警告。
   - 首次启动、还没有超级用户时，PocketBase 会建一个占位超级用户并打印进入管理后台安装页的链接（还会尝试在本机打开浏览器）。管理后台关闭时 OSFM 不做这件事；开启时链接指向单独的监听地址，只写进日志，不打开浏览器。PocketBase 的启动横幅（会把管理后台显示在主端口上）关闭，改为日志里写明两个地址。
   - 超级用户随时可以用 `osfm superuser upsert EMAIL PASS` 创建或修改，这个命令直接操作数据库，与管理后台是否开启无关。
-- 命令行：`osfm` 可执行文件提供迁移、备份、恢复、重置维护者凭据等子命令。已有：`osfm superuser`、`osfm setup-code`（未设置的实例打印当前设置码；已有维护者时报错退出，T013）、`osfm backup`、`osfm restore`（§3.8，T042）。
+- 命令行：`osfm superuser`、`osfm setup-code`（未设置的实例打印当前设置码；已有维护者时报错退出，T013）、`osfm backup`、`osfm restore`（§3.8，T042）。迁移没有单独的子命令，每次启动自动执行（§3.5）。重置维护者凭据的子命令没有做（未排期）：维护者丢失全部登录方式又用不了恢复码时，由另一位维护者生成重置链接（§3.3）。
 
 ## 6. 测试与 CI
 
@@ -815,6 +815,7 @@ erDiagram
 | 前端文案检查 | `pnpm run check:i18n`：语言文件以外的源码不含中日韩字符（§4.1） |
 | 端到端测试 | Playwright（`web/e2e/`，TypeScript，配置 `web/playwright.config.ts`），Chromium、移动端视口（Pixel 7），对真实的可执行文件运行（T019）：全局设置在空数据目录上启动 `osfm serve`（`OSFM_LISTEN=127.0.0.1:<空闲端口>`，浏览器打开 `http://localhost:<端口>`，即本机实例的 passkey 依赖方），从服务器日志读设置码并与 `osfm setup-code` 的输出核对；瓦片目录里放一个测试时用代码生成的极小底图（`web/e2e/support/archive.ts`：编造城市范围内 z10–z12 每块瓦片都是同一个编造的矢量瓦片——陆地、湖与一条路，几 KB，输出只取决于参数，不提交任何 `.pmtiles` 文件）。一个按顺序执行的流程，每人一个浏览器上下文：维护者用设置码、实例名称、密码 + TOTP（从页面 `<code>` 读密钥、用 TOTP 库生成验证码）与城市完成向导并看到地图；在管理页创建两个邀请；一个成员用密码 + TOTP 注册，一个用 passkey 注册（CDP 虚拟认证器：internal、可发现凭据、用户验证）；两人退出后再登录（TOTP 等到下一个 30 秒时间步）并看到地图（地图画布显示、至少一块瓦片 200、城市切换显示设置的名称、顶栏显示实例名称）；会话在服务器上结束（用同一 cookie 从别处退出）后打开 `/list` 被带到 `/login?next=%2Flist`，登录后回到 `/list`。凭据流程（T012）：passkey 成员在"我的"页看到唯一的登录方式不能删除，用第二个 passkey 提供方（换一个虚拟认证器）添加第二个 passkey、删除第一个，只有被删除的 passkey 时登录失败；重新生成恢复码；换一部新手机，在登录页"我只用 passkey，设备丢了"输入登录名与恢复码（重新生成之前的码被拒绝），恢复票据没有会话 cookie，注册新 passkey 后进入"我的"页并删除丢失的 passkey，旧手机的会话随之结束；维护者在管理页的成员列表里看到三人的角色与登录方式（页面上没有登录名），会话过了再次验证的窗口后在成员的一行上生成重置链接，服务器回答 `reauth_required`，页面在原处展开验证面板，用密码与验证码验证后再生成；成员在另一部手机上打开链接，重置为密码 + TOTP 并进入地图，之后恢复时那部手机的会话结束、它的 passkey 与恢复码都不能再用，同一链接再打开只显示"链接无效或已过期"，维护者的列表显示新的登录方式与"已使用"。再次验证窗口（10 分钟，`auth.StepUpWindow`）不可配置，测试也不等 10 分钟：测试拥有实例的数据目录，像运维人员一样直接把这个会话在 `sessions` 表里的 `verified_at` 往前改 11 分钟（`web/e2e/support/session.ts`，SQLite 的 WAL 模式允许另一个进程写入，服务器每个请求都从数据库读会话），产品代码里没有为测试加的开关或设置；Go 测试另用可调的时钟覆盖窗口本身。全程记录 CSP 违规（`securitypolicyviolation` 事件与浏览器的报错）、对其他源的请求与未捕获的页面错误，出现即该步失败。控件按可访问的名称（角色、标签）查找，名称取自 `zh-CN` 语言文件。认证限速（§3.3）按客户端计：浏览器的请求都来自 127.0.0.1，整个流程约 31 个受限请求，若共用一个客户端就会用完一次 30 个的额度。所以测试像部署在反向代理后面一样启动程序（`OSFM_TRUSTED_PROXY_HEADERS=X-Forwarded-For`），每个浏览器上下文（每部手机）带自己的 `X-Forwarded-For`（文档地址段 198.51.100.0/24，`web/e2e/support/browser.ts`），各自是一个客户端，最多的一个约 11 个请求、几次失败，与真实的圈子一样；限速本身照常生效，不需要任何测试专用的开关。（macOS 的回环接口默认只有 127.0.0.1，而且 passkey 要求浏览器打开 `localhost`，所以没有用不同的回环地址。）共用实例（T025）：全局设置另启动一个实例，经接口完成设置（设置码、密码 + TOTP 的维护者、编造的城市），供各功能的 spec（`web/e2e/<功能>.e2e.ts`）共用；`web/e2e/support/shared.ts` 提供 `sharedInstance()`（地址、数据目录、维护者及其会话）、`inviteMember()`（维护者经接口创建邀请，新成员经接口用密码 + TOTP 注册，返回带会话的成员）、`newSharedPerson()`（受监视的手机，可直接带上成员的会话）与 `createPlace()`（经接口建编造地点，T026 实现）。每次接口调用的客户端各用自己的地址（203.0.113.0/24），不占手机的额度；spec 不能让共用维护者退出登录。`web/e2e/skeleton.e2e.ts` 检查新路径未登录时跳到登录页、登录后回到原路径（含分享链接的 `?r=`），已登录显示各页面，管理分区对普通成员显示无权限。各功能的 spec 之外，`web/e2e/scenarios.e2e.ts`（T045）按核心场景把功能串起来：最短路径新建地点（S2）；把群里的原话贴进来源、精度选"大致"（S3）；切换城市、按时段与"有人强推"筛选、从列表打开卡片、导航链接的坐标（S1）；分享、未登录打开链接、登录后回到卡片且地图切到地点的城市并居中（S4）；维护者编辑与作者的提示、修改记录；三人举报、隐藏与恢复；个人导出后保留退出与删除退出（S6）；两层导出。地点放在测试为此加到共用实例的第二个编造城市（在中国大陆范围内，导航链接要换算坐标），结束时把城市设置恢复原样并删掉它的底图 |
 | 构建检查 | 前端产物中不含外部 URL（`pnpm run check:urls`，§4.7）；镜像能在 amd64 与 arm64 上启动；可执行文件实际提供的安全响应头、Content-Type、缓存头与 404（CI 的 Binary 作业） |
+| 升级测试 | `G6`，T046：`internal/upgradetest` 的 `TestUpgradeFromRelease` 只经 HTTP 驱动两个可执行文件。先用已发布的旧版本在空数据目录上走完设置向导（编造的维护者与城市），建三个邀请（一个被成员注册用掉、一个留着、一个撤销），两人都保持登录；停止后用当前构建在同一数据目录上启动，检查多了一份迁移前备份（含数据库）、迁移执行、两人的旧会话仍然有效且是同一个人、两人用密码 + TOTP 重新登录、实例名称与城市保留且新增的设置有默认值、三个邀请的状态不变、留着的邀请仍能注册新成员、旧版本的成员能新建地点与推荐、维护者在备份列表里看到迁移前备份；再启动一次不再备份。没有给出两个可执行文件（`OSFM_UPGRADE_FROM`、`OSFM_UPGRADE_TO`）时跳过。CI 的 Binary 作业从 GitHub Release 下载 `v0.1.0-rc.1` 的 `osfm-linux-amd64` 与 `SHA256SUMS`，`SHA256SUMS` 须与工作流里记下的摘要一致、可执行文件须与其中的一行一致，再对刚构建的可执行文件运行这个测试。迁移本身另有单元测试（`migrations` 的 `upgrade_test.go`；`cmd/osfm` 的 `TestRestoreOlderBackup` 恢复旧版本的备份后迁移） |
 
 CI 在 GitHub Actions 上运行，顶层权限只读。代码进入仓库后，上述检查加入 `main` 的必过检查。端到端测试是 CI 的 `E2E (Chromium)` 作业：构建前端与可执行文件，安装 Playwright 的无头 Chromium 与 WebKit（按 Playwright 版本缓存，系统库每次安装），运行 `pnpm --dir web run e2e`，再以 `OSFM_E2E_WEBKIT=1` 在 Playwright 的 WebKit（iPhone 视口，代替 iOS Safari，`N1`）里单独运行一遍 `scenarios.e2e.ts` 的 S2、S3、S1（另起实例，输出在 `web/test-results-webkit/`），失败时上传每个浏览器上下文的跟踪文件、失败步骤的截图与服务器日志。本地用 `pnpm --dir web run e2e`（没有 Playwright 的 Chromium 时用系统的 Google Chrome）或 `bin/gate.sh --e2e`，见 CONTRIBUTING。
 
@@ -839,6 +840,6 @@ CI 在 GitHub Actions 上运行，顶层权限只读。代码进入仓库后，�
 1. PocketBase：关闭内置登录方式后，自行签发令牌的接口与令牌失效方式；限速设置能否覆盖自定义路由；请求日志不记录 IP 的配置：已在 T006 完成（§3.1、§3.3、§3.9、§5.4）。会话最终没有用 PocketBase 令牌，改为服务器端会话（T007，§3.3、AD6）。
 2. `@vis.gl/react-maplibre` 与 MapLibre v6 的兼容性；MapLibre 在严格 CSP 下的 Worker 加载方式：已在 T015 完成（兼容；`default-src 'self'` 即可，见 §4.3、§4.7）。
 3. 每个城市 z10–z15 切片的文件体积：已在 T014 完成（约 10–30 MB）。
-4. passkey 与密码 + TOTP 在 iOS、带谷歌服务的 Android、不带谷歌服务的国产 Android 上的表现（`N6`）。
+4. passkey 与密码 + TOTP 在 iOS、带谷歌服务的 Android、不带谷歌服务的国产 Android 上的表现（`N6`）：待做，T021 在 M2 的候选版上实测。
 5. Apple 地图与 Google 地图在中国大陆境内跳转时需要的坐标系（§4.6）：T032 用桌面浏览器核对了生成的链接（Google 地图用 GCJ-02，Apple 地图用 WGS-84）；App 中的实际偏差在 T021 的真机上测量。
-6. 空闲内存占用是否满足 `G2`。
+6. 空闲内存占用是否满足 `G2`：待做，T021 在 2 核 ARM 设备上测量。

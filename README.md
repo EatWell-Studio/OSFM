@@ -2,7 +2,7 @@
 
 A food map for a circle of friends, on top of OpenStreetMap. **The map is only the display; the recommendations of people you know are the data.**
 
-> 🚧 Early development — not usable yet. Design: [docs/architecture.md](docs/architecture.md); research: [docs/research](docs/research/README.md).
+> 🚧 Pre-release. The features of the first version are in place and are being tested on release candidates ([releases page](../../releases)); it has not yet been run on a real server. Design: [docs/architecture.md](docs/architecture.md); research: [docs/research](docs/research/README.md).
 
 一个建立在 OpenStreetMap 之上、只属于一个熟人圈的美食地图：地图只是展示层，群友署名的推荐才是数据层。
 
@@ -13,9 +13,20 @@ A food map for a circle of friends, on top of OpenStreetMap. **The map is only t
 - **Open map, own data.** OpenStreetMap as the base map; the circle's recommendations stay on the circle's own server and can be exported at any time.
 - **Small enough for a set-top box.** A single process with SQLite is the target for the first version.
 
+## Features
+
+The first version (MVP) has, for a circle of up to a few dozen people:
+
+- **Map.** A self-hosted OpenStreetMap basemap per city (no requests to other sites), places as pins and clusters drawn by how precise their position is, filters (category, cuisine, time of day, "someone says must-try", "nobody says avoid", who recommended it), a list view sorted by distance, city switching and "locate me" (the position stays in the browser).
+- **Places.** Add one by aiming a crosshair or by searching a place name (asked through the server); only the name and the position are required. Precision (exact, approximate, area), the position in members' own words and a landmark, category and cuisine, and a hint when a place of the same name is nearby. Links that open the place in Amap, Google Maps or Apple Maps, with the coordinates converted where needed.
+- **Recommendations.** One per member and place: an attitude (must-try, good, OK, avoid), what to order, when to go, where the tip came from (such as a quote from the group chat), signed with the member's name or a pseudonym, visible to the circle or only to themselves. Editing keeps a revision history; authors can delete theirs; places and single recommendations can be shared as links.
+- **Circle.** Joining only by invite; two-step verification for everyone (passkey, or password and authenticator app; recovery codes and reset links). Members can invite others after a cooling-off period; maintainers see the invite tree, can remove members and appoint maintainers. Recommendations reported by enough members are hidden until a maintainer reviews them. Members get notices when a maintainer edits or hides their recommendations, and can leave the circle, keeping or deleting what they wrote.
+- **Your data.** Every member can download their own data and the circle's two layers (places, recommendations) as GeoJSON ([data format](docs/data-format.md)). Maintainers make backups on the admin page or with `osfm backup`, and restore them with `osfm restore`.
+- **Running it.** One binary or container image with SQLite, a setup wizard on the first start, migrations (with a backup first) on every upgrade, and an installable web app (PWA) with a Chinese interface.
+
 ## Documentation
 
-Public project documentation lives in [`docs/`](docs/README.md): the [self-hosting guide](docs/self-hosting.md) (draft), the [architecture](docs/architecture.md) and the initial product research in [`docs/research/`](docs/research/README.md) (product form, technology stack, open-source landscape, map data and compliance).
+Public project documentation lives in [`docs/`](docs/README.md): the [self-hosting guide](docs/self-hosting.md) (draft), the [architecture](docs/architecture.md), the [data formats](docs/data-format.md) of the exports and backups, and the initial product research in [`docs/research/`](docs/research/README.md) (product form, technology stack, open-source landscape, map data and compliance).
 
 ## Contributing
 
@@ -71,16 +82,16 @@ Before opening a pull request, run `bin/gate.sh` (lint, type checks, tests and b
 
 ## Container image
 
-Each release publishes a multi-arch image (linux/amd64, linux/arm64) to the GitHub Container Registry, and the `osfm` binaries for Linux and macOS on the [releases page](../../releases). Nothing is published before the first release.
+Each release publishes a multi-arch image (linux/amd64, linux/arm64) to the GitHub Container Registry, and the `osfm` binaries for Linux and macOS on the [releases page](../../releases). So far only release candidates have been published: they are pre-releases, tagged with their version only (such as `0.1.0-rc.2`; the newest is on the releases page); `latest` follows with the first full release.
 
 ```bash
-docker run -d --name osfm -p 127.0.0.1:8090:8090 -v osfm-data:/data ghcr.io/eatwell-studio/osfm:latest
+docker run -d --name osfm -p 127.0.0.1:8090:8090 -v osfm-data:/data ghcr.io/eatwell-studio/osfm:0.1.0-rc.2
 ```
 
 The instance then answers on http://127.0.0.1:8090 and leads to the setup wizard (see [First start](#first-start); the setup code is in `docker logs osfm`); put a reverse proxy with HTTPS in front of it to reach it from elsewhere, and set `OSFM_PUBLIC_URL` (`-e OSFM_PUBLIC_URL=https://food.example.org`). OSFM sends its own security headers (content security policy, `Referrer-Policy`, `Permissions-Policy` and others; see [docs/architecture.md](docs/architecture.md) §4.7), and `Strict-Transport-Security` for this host only when `OSFM_PUBLIC_URL` is `https://`: the proxy should pass them through unchanged and add no CORS headers. Add `includeSubDomains` or `preload` to HSTS at the proxy only if the whole domain is served over HTTPS. All data lives in the `/data` volume (`pb_data/`, `tiles/` and `secrets/`). The container runs as user 65532; a named volume as above gets the right owner automatically, a host directory mounted instead must be writable by that user. To build the image yourself: `docker buildx build -f deploy/Dockerfile .` (add `--build-arg VERSION=v1.2.3` to set the version that `osfm --version` reports; it is `dev` otherwise). Every image and binary carries a signed build provenance attestation:
 
 ```bash
-gh attestation verify oci://ghcr.io/eatwell-studio/osfm:latest --repo EatWell-Studio/OSFM
+gh attestation verify oci://ghcr.io/eatwell-studio/osfm:0.1.0-rc.2 --repo EatWell-Studio/OSFM
 gh attestation verify osfm-linux-amd64 --repo EatWell-Studio/OSFM
 ```
 
