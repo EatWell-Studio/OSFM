@@ -28,6 +28,7 @@ Download it, verify it, and run it as root (`1.2.3` stands for the release you i
 version=1.2.3
 curl -fsSLO "https://github.com/EatWell-Studio/OSFM/releases/download/v$version/install.sh"
 curl -fsSLO "https://github.com/EatWell-Studio/OSFM/releases/download/v$version/SHA256SUMS"
+curl -fsSLO "https://github.com/EatWell-Studio/OSFM/releases/download/v$version/tiles.sh"   # only for --basemap
 sha256sum --check --ignore-missing SHA256SUMS
 gh attestation verify install.sh --repo EatWell-Studio/OSFM   # optional, with the GitHub CLI
 sudo bash install.sh install --dry-run --url https://food.example.org   # see what it would do
@@ -403,7 +404,7 @@ To restore a manual backup: stop OSFM, replace `pb_data/` and `secrets/` in the 
 1. **Back up first** (`osfm backup`, see [Backups](#backups)), and read the release notes on the [releases page](https://github.com/EatWell-Studio/OSFM/releases).
 2. **Replace the program**:
    - Docker Compose: set the new tag in `compose.yml` (pin a version such as `1.2.3` or `1.2` rather than `latest`, so that upgrades happen when you choose), then `docker compose pull && docker compose up -d`.
-   - Installed with the script: `sudo bash install.sh upgrade 1.2.3` makes the backup (into `pb_data/backups/`), pulls the image, pins the tag, restarts OSFM and waits for `/api/health` _(not yet verified on a server)_.
+   - Installed with the script: `sudo bash install.sh upgrade 1.2.3` pulls the image, makes the backup (into `pb_data/backups/`), pins the tag, restarts OSFM and waits for `/api/health` _(not yet verified on a server)_.
    - systemd: verify and install the new binary as above, then `sudo systemctl restart osfm`.
 3. **Migrations run on start.** There is no separate migrate command. Before applying migrations to an existing database, OSFM writes a backup of `pb_data/` to `pb_data/backups/premigrate_<UTC time>.zip`; if that backup fails, it does not start. These backups are not pruned automatically, stay on the same disk and do not include `secrets/`: they are a safety net, not a replacement for your own backups.
 4. **Check the log** (see [Logs](#logs)): the configuration, any migration backup, and `serving; the admin UI is off`.
