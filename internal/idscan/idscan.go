@@ -30,6 +30,9 @@ import (
 type Route struct {
 	Method string // empty for a route that matches every method
 	Path   string // the full path pattern, group prefixes included
+	// Middlewares are the ids of the middlewares bound to the route itself (not those of its groups), in binding
+	// order: what a route-level check (a budget, a fresh re-verification) can be read from.
+	Middlewares []string
 }
 
 // String returns the route as a net/http pattern: "GET /tiles/{path...}", or only the path for any method.
@@ -77,9 +80,17 @@ func walk(group reflect.Value, prefix string, out *[]Route) error {
 		switch child.Type() {
 		case routeType:
 			route := child.Elem()
+			var ids []string
+			mws := route.FieldByName("Middlewares")
+			for j := range mws.Len() {
+				if mw := mws.Index(j); !mw.IsNil() {
+					ids = append(ids, mw.Elem().FieldByName("Id").String())
+				}
+			}
 			*out = append(*out, Route{
-				Method: route.FieldByName("Method").String(),
-				Path:   prefix + route.FieldByName("Path").String(),
+				Method:      route.FieldByName("Method").String(),
+				Path:        prefix + route.FieldByName("Path").String(),
+				Middlewares: ids,
 			})
 		case groupType:
 			if err := walk(child, prefix, out); err != nil {
