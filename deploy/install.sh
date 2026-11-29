@@ -666,7 +666,9 @@ EOF
 				maintainer=1
 				break
 			fi
-			[ "$i" -lt 10 ] && sleep 1
+			if [ "$i" -lt 10 ]; then
+				sleep 1
+			fi
 		done
 		if [ -n "$code" ]; then
 			printf '\n    %s\n\n' "$code"
