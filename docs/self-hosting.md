@@ -4,9 +4,9 @@ How to run an OSFM instance for your circle: on a small server, behind Caddy or 
 
 > **Draft.** This guide is written from the code and its tests. Nothing in it has yet been tried end to end on a real server, and only pre-releases (release candidates) have been published so far. Steps that have not yet been verified on a real deployment are marked _(not yet verified)_. The first real deployment will check them and this guide will be updated.
 
-Contents: [Requirements](#requirements) · [Run OSFM](#run-osfm) · [Caddy and HTTPS](#caddy-and-https) · [nginx](#nginx-and-control-panels) · [Cloudflare](#cloudflare) · [First start](#first-start) · [Home connection with blocked ports](#home-connection-with-ports-80-and-443-blocked) · [Where not to host](#where-not-to-host-mainland-china) · [Admin UI](#admin-ui) · [Backups](#backups) · [Upgrades](#upgrades) · [Logs](#logs) · [Troubleshooting](#troubleshooting)
+Contents: [Requirements](#requirements) · [Install with the script](#install-with-the-script) · [Run OSFM](#run-osfm) · [Caddy and HTTPS](#caddy-and-https) · [nginx](#nginx-and-control-panels) · [Cloudflare](#cloudflare) · [First start](#first-start) · [Home connection with blocked ports](#home-connection-with-ports-80-and-443-blocked) · [Where not to host](#where-not-to-host-mainland-china) · [Admin UI](#admin-ui) · [Backups](#backups) · [Upgrades](#upgrades) · [Logs](#logs) · [Troubleshooting](#troubleshooting)
 
-Example files: [`deploy/compose.example.yml`](../deploy/compose.example.yml), [`deploy/osfm.service.example`](../deploy/osfm.service.example), [`deploy/Caddyfile.example`](../deploy/Caddyfile.example), [`deploy/nginx.conf.example`](../deploy/nginx.conf.example). Throughout, `food.example.org` stands for your instance's host name and `example-city` for a city.
+Example files: [`deploy/install.sh`](../deploy/install.sh), [`deploy/compose.example.yml`](../deploy/compose.example.yml), [`deploy/osfm.service.example`](../deploy/osfm.service.example), [`deploy/Caddyfile.example`](../deploy/Caddyfile.example), [`deploy/nginx.conf.example`](../deploy/nginx.conf.example). Throughout, `food.example.org` stands for your instance's host name and `example-city` for a city.
 
 ## Requirements
 
@@ -17,6 +17,42 @@ Example files: [`deploy/compose.example.yml`](../deploy/compose.example.yml), [`
 - **Docker** with the Compose plugin, or the `osfm` binary with systemd.
 - **A reverse proxy** for HTTPS and compression: Caddy 2 (the simplest, used in the examples below) or [nginx](#nginx-and-control-panels), for example on a server that already runs nginx or a control panel.
 - To extract basemaps, on any machine: `curl` and the [`pmtiles` CLI](https://github.com/protomaps/go-pmtiles/releases) (the server does not need them).
+
+## Install with the script
+
+`install.sh` does the [Docker Compose](#with-docker-compose) steps below on an Ubuntu or Debian server that already runs Docker and a reverse proxy, such as nginx under a control panel _(not yet verified on a server; CI runs it on an Ubuntu runner on every change)_. It runs OSFM only: it does not install Docker, never writes the proxy's configuration and does not touch DNS. It is attached to each release after `0.1.0-rc.2`, with `tiles.sh` and covered by the release's `SHA256SUMS` and attestation; it installs that release's version by default. Until such a release exists, use `deploy/install.sh` from a checkout of the repository.
+
+Download it, verify it, and run it as root (`1.2.3` stands for the release you install, from the [releases page](https://github.com/EatWell-Studio/OSFM/releases)):
+
+```bash
+version=1.2.3
+curl -fsSLO "https://github.com/EatWell-Studio/OSFM/releases/download/v$version/install.sh"
+curl -fsSLO "https://github.com/EatWell-Studio/OSFM/releases/download/v$version/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify install.sh --repo EatWell-Studio/OSFM   # optional, with the GitHub CLI
+sudo bash install.sh install --dry-run --url https://food.example.org   # see what it would do
+sudo bash install.sh install --url https://food.example.org
+```
+
+`install`:
+
+- **Checks** that it runs as root on Linux (Ubuntu and Debian are tested), that Docker Engine with the Compose plugin is installed and running, and that the port is free. Without Docker, it points to [Docker's installation instructions](https://docs.docker.com/engine/install/) and stops.
+- **Writes** into `/opt/osfm` (`--dir`): `compose.yml`, from the compose example, with the image pinned to a version (`--version`, never `latest`) and the port published on `127.0.0.1:8090` only (`--port`); `osfm.env` with `OSFM_PUBLIC_URL` (`--url`, `https://` and a host name), `OSFM_TRUSTED_PROXY_HEADERS=X-Forwarded-For` and the [admin UI](#admin-ui) off (`--admin-ui` turns it on, on `127.0.0.1:8091`); and `data/`, mounted at `/data` and owned by the container's user 65532. Unlike the example's named volume, the data is a host directory, so backups and basemaps are plain files under `/opt/osfm/data`.
+- **Starts** OSFM, waits until `/api/health` answers, and prints the setup code (see [First start](#first-start)), the nginx lines for the site (the core of [`deploy/nginx.conf.example`](../deploy/nginx.conf.example) with the chosen port, also saved as `/opt/osfm/nginx-snippet.conf`) and the next steps.
+- **Basemaps**, optionally: `--basemap example-city=6.68,0.30,6.76,0.36` (repeatable) extracts the city's basemap into `data/tiles/` with `tiles.sh` from the same directory, when the server has the `pmtiles` CLI; otherwise it prints the commands to run elsewhere and to put the file in place.
+
+Running it again is safe: it keeps existing files, never changes `data/`, and leaves a running container as it is unless its files changed. Options that differ from the existing files are shown as a difference and not applied, unless `--force` is given (the old file is kept as `*.bak-<time>`). `install.sh --help` lists every option.
+
+What it leaves to you: the DNS record (with Cloudflare, **DNS only**, see [Cloudflare](#cloudflare)); the site in nginx or the panel, its certificate and the printed lines (see [nginx and control panels](#nginx-and-control-panels)); the cloud firewall (80, 443 and SSH only); then the [setup wizard](#first-start).
+
+Later:
+
+```bash
+sudo bash install.sh status          # configuration, container, running version, health, size of data/, newest backups
+sudo bash install.sh upgrade 1.2.3   # a backup (osfm backup) first, then the new version pinned, restarted and checked
+```
+
+The `docker compose` commands in the rest of this guide work in `/opt/osfm` (`cd /opt/osfm` first). Where they refer to the named volume, use the directory instead: a basemap goes in with `sudo install -o 65532 -g 65532 -m 0644 example-city.pmtiles /opt/osfm/data/tiles/`, and backups appear in `/opt/osfm/data/pb_data/backups/`.
 
 ## Run OSFM
 
@@ -367,6 +403,7 @@ To restore a manual backup: stop OSFM, replace `pb_data/` and `secrets/` in the 
 1. **Back up first** (`osfm backup`, see [Backups](#backups)), and read the release notes on the [releases page](https://github.com/EatWell-Studio/OSFM/releases).
 2. **Replace the program**:
    - Docker Compose: set the new tag in `compose.yml` (pin a version such as `1.2.3` or `1.2` rather than `latest`, so that upgrades happen when you choose), then `docker compose pull && docker compose up -d`.
+   - Installed with the script: `sudo bash install.sh upgrade 1.2.3` makes the backup (into `pb_data/backups/`), pulls the image, pins the tag, restarts OSFM and waits for `/api/health` _(not yet verified on a server)_.
    - systemd: verify and install the new binary as above, then `sudo systemctl restart osfm`.
 3. **Migrations run on start.** There is no separate migrate command. Before applying migrations to an existing database, OSFM writes a backup of `pb_data/` to `pb_data/backups/premigrate_<UTC time>.zip`; if that backup fails, it does not start. These backups are not pruned automatically, stay on the same disk and do not include `secrets/`: they are a safety net, not a replacement for your own backups.
 4. **Check the log** (see [Logs](#logs)): the configuration, any migration backup, and `serving; the admin UI is off`.

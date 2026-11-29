@@ -95,7 +95,7 @@ gh attestation verify oci://ghcr.io/eatwell-studio/osfm:0.1.0-rc.2 --repo EatWel
 gh attestation verify osfm-linux-amd64 --repo EatWell-Studio/OSFM
 ```
 
-Running an instance for a circle (Docker Compose or systemd, Caddy or nginx for HTTPS, Cloudflare, backups, upgrades, troubleshooting) is described in [docs/self-hosting.md](docs/self-hosting.md), a draft not yet tried on a real server; example configuration is in [`deploy/`](deploy/).
+Running an instance for a circle (Docker Compose or systemd, Caddy or nginx for HTTPS, Cloudflare, backups, upgrades, troubleshooting) is described in [docs/self-hosting.md](docs/self-hosting.md), a draft not yet tried on a real server; example configuration is in [`deploy/`](deploy/). On a server with Docker and nginx (or a control panel), the install script attached to each release (after `0.1.0-rc.2`) does the Docker Compose steps: see [Install with the script](docs/self-hosting.md#install-with-the-script).
 
 ## License
 
