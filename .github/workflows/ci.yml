@@ -214,7 +214,9 @@ jobs:
           (cd "$from" && grep -E '^[0-9a-f]{64}  osfm-linux-amd64$' SHA256SUMS | sha256sum -c -)
           chmod +x "$from/osfm-linux-amd64"
           OSFM_UPGRADE_FROM="$from/osfm-linux-amd64" OSFM_UPGRADE_TO="$PWD/osfm" \
-            go test -count=1 -v -run '^TestUpgradeFromRelease$' ./internal/upgradetest
+            go test -count=1 -v -run '^TestUpgradeFromRelease$' ./internal/upgradetest | tee "$from/test.txt"
+          # The test skips itself without the binaries: here it must have run and passed.
+          grep -q '^--- PASS: TestUpgradeFromRelease ' "$from/test.txt"
 
   e2e:
     name: E2E (Chromium)
