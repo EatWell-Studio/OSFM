@@ -26,7 +26,7 @@ RUN pnpm build
 # Binary: cross-compiled for the target platform, pure Go (PocketBase's SQLite driver needs no CGO)
 # ---------------------------------------------------------------------------------------------------------------------
 # The Go version must be at least the one in go.mod: the golang image sets GOTOOLCHAIN=local and does not download one.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS go
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS go
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
